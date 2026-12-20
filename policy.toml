@@ -1,0 +1,161 @@
+# HackNyang 공통 정책. 고친 뒤 `hnctl policy check`로 확인하고 `hnctl policy apply`로 적용한다.
+# 적용하기 전까지는 원장에 저장된 이전 버전이 그대로 쓰인다. 되돌리기: `hnctl policy rollback <번호>`
+#
+# 해석 순서: 시스템 필수 제한(코드에 고정) → 아래 공통 규칙 → 프로젝트 예외.
+# 경로 패턴: 이름만 적으면 어느 폴더에서든, /로 시작하거나 가운데 /가 있으면 저장소 맨 위 기준이다.
+# 같은 대상에 여러 규칙이 걸리면 거부 > 승인 필요 > 허용 순으로 강한 쪽을 따른다. 규칙이 없으면 승인 필요다.
+schema = 1
+version = "2026-12-20.5"
+
+# 자원과 시간. 적지 않은 값은 서버 설정(HN_STEP_TIMEOUT 등)을 쓴다. 허용 범위는 코드가 검사한다.
+[settings]
+sandbox_mem_mb = 1024
+sandbox_tasks = 256
+test_timeout_s = 120
+
+# 통합 판정과 재작업. 프로젝트마다 다르게 하려면 예외로 적는다(setting = "max_rework", value = 1, …).
+max_rework = 2                              # 최초 구현 뒤 재작업 횟수. 작업 전체에서 세며 재개해도 초기화하지 않는다 (0~5)
+rework_on = ["test", "policy", "review"]    # 자동으로 다시 고치게 할 실패의 종류
+review_severity = "high"                    # 이 심각도 이상의 지적만 고쳐야 할 것으로 본다: high | medium | low
+on_conflict = "probe"                       # 두 검토가 엇갈리면: probe(재현 시험으로 확인) | ask(사람에게) | rework(고치게)
+final_gate = "warn"                         # 풀리지 않은 검토가 있을 때 최종 승인: warn(경고 후 가능) | strict(불가)
+
+# 구독 한도에 닿았을 때: switch(쓸 수 있는 다른 구독 워커가 이어받고, 없으면 기다림) | wait(풀릴 때까지 기다렸다 자동으로 재개) | ask(멈추고 사람에게)
+on_limit = "switch"
+worker_order = ["claude", "codex"]          # 이어받을 순서. 구독 워커만 적을 수 있다. 유료 API는 사람이 작업마다 직접 고를 때만 쓴다
+
+# 예산. 유료 API 워커에만 쓴다. 유료 호출마다 call_usd까지 먼저 예약하고 끝나면 실제 늘어난 만큼 정산한다. 금액은 SDK 추정치이며 청구서가 아니다.
+budget_usd = 1.0                            # 작업 하나의 상한(모든 역할과 재시도 합산)
+project_budget_usd = 0                      # 프로젝트 전체 누적 상한. 0이면 쓰지 않는다
+call_usd = 0.4                              # 호출 하나에 배정하는 상한
+alert_at = 0.8                              # 상한의 이 비율을 넘으면 알린다
+# 모두 '통과'여야 릴리스 준비 완료로 표시한다. 원격 빌드까지 요구하려면 "remote"를 더한다.
+required_evidence = ["result", "test", "policy", "review", "approval", "evidence"]
+
+# 원격 빌드. 작업 하나에서 보낼 수 있는 횟수와 한 번의 제한 시간(분).
+remote_runs_max = 3
+remote_timeout_min = 15
+
+# ── 보안: 모든 프로젝트 ──
+[[rule]]
+id = "SEC-SECRET"
+version = 1
+category = "security"
+kind = "path"
+title = "비밀값이 들어가는 파일"
+paths = [".env", ".env.*", "*.key", "*.pem", "*.pfx", "secrets/"]
+effect = "deny"
+reason = "비밀값은 저장소에 넣지 않습니다"
+next = "비밀값은 실행 환경에서 읽도록 바꾸세요"
+verify = "쓰기 요청과 확정 직전 변경 목록을 대조"
+
+[[rule]]
+id = "SEC-CI"
+version = 1
+category = "security"
+kind = "path"
+title = "자동 실행 설정"
+paths = [".github/", ".gitlab-ci.yml", ".githooks/", ".gitattributes", ".gitmodules"]
+effect = "deny"
+reason = "저장소 밖에서 자동으로 실행되는 설정은 워커가 바꾸지 않습니다"
+next = "필요하면 사람이 직접 바꾸세요"
+verify = "쓰기 요청과 확정 직전 변경 목록을 대조"
+
+[[rule]]
+id = "SEC-DEPS"
+version = 1
+category = "security"
+kind = "path"
+title = "의존성 목록"
+paths = ["pyproject.toml", "requirements*.txt", "package.json", "*.lock", "*.csproj"]
+effect = "ask"
+exceptable = true
+reason = "의존성이 늘면 공급망 위험이 함께 늘어납니다"
+next = "추가한 패키지와 버전을 확인한 뒤 승인하세요"
+verify = "승인 화면에서 사람이 확인"
+
+# ── 디자인: design_system을 채택한 프로젝트에만 ──
+[[rule]]
+id = "DES-COLOR"
+version = 1
+category = "design"
+kind = "content"
+check = "colors"
+title = "공통 색 토큰"
+files = ["*.css", "*.html", "*.svg"]
+allow = ["#1f3a68", "#17694a", "#b3261e", "#8a5200", "#fff3dc", "#17222e", "#55636f", "#c9d2da", "#eaeef2", "#fff"]
+effect = "deny"
+exceptable = true
+repair = true
+reason = "공통 토큰에 없는 색입니다"
+next = "토큰 색으로 바꾸거나, 이 프로젝트의 예외로 등록하세요"
+verify = "바뀐 줄의 색 표기를 자동 검사"
+
+[[rule]]
+id = "DES-TERM"
+version = 1
+category = "design"
+kind = "content"
+check = "terms"
+title = "상태 용어"
+files = ["*.html", "*.css", "*.js"]
+terms = { "에러" = "오류", "성공함" = "완료", "대기중" = "대기", "캔슬" = "취소" }
+effect = "deny"
+exceptable = true
+repair = true
+reason = "같은 상태는 모든 제품에서 같은 말로 부릅니다"
+next = "정해진 용어로 바꾸세요"
+verify = "바뀐 줄을 자동 검사"
+
+[[rule]]
+id = "DES-MASCOT"
+version = 1
+category = "design"
+kind = "path"
+title = "마스코트"
+paths = ["*mascot*"]
+effect = "deny"
+exceptable = true
+reason = "마스코트는 허용한 제품에서만 씁니다"
+next = "마스코트를 빼거나, 이 프로젝트의 예외로 등록하세요"
+verify = "쓰기 요청과 확정 직전 변경 목록을 대조"
+
+[[rule]]
+id = "DES-LOOK"
+version = 1
+category = "design"
+kind = "manual"
+title = "화면 확인"
+files = ["*.css", "*.html", "*.svg"]
+effect = "ask"
+reason = "간격, 대비, 배치는 자동으로 판단하지 않습니다"
+next = "화면을 직접 열어 보고 최종 승인에서 판단하세요"
+verify = "최종 승인에서 사람이 확인"
+
+# ── 프로젝트 ──
+# runtime(공통 실행 기반)과 design_system(공통 디자인)은 따로 결정하고 따로 기록한다.
+# 적지 않은 프로젝트에는 디자인 규칙을 적용하지 않는다.
+
+# 예시 A: 공통 디자인을 그대로 쓴다.
+[project.demo]
+runtime = { adopted = true, decided_by = "연습 프로젝트 예시", on = 2026-12-20 }
+design_system = { adopted = true, decided_by = "연습 프로젝트 예시", on = 2026-12-20 }
+
+# 예시 B: 공통 디자인을 쓰되 제품 색과 마스코트는 예외다.
+[project.demo-b]
+runtime = { adopted = true, decided_by = "연습 프로젝트 예시", on = 2026-12-20 }
+design_system = { adopted = true, decided_by = "연습 프로젝트 예시", on = 2026-12-20 }
+
+[[project.demo-b.exception]]
+rule = "DES-COLOR"
+add = ["#ff7a45"]
+reason = "B 제품의 고유 강조색"
+approved_by = "연습 프로젝트 예시"
+expires = 2027-06-30
+
+[[project.demo-b.exception]]
+rule = "DES-MASCOT"
+effect = "ask"
+reason = "B 제품은 마스코트를 쓴다"
+approved_by = "연습 프로젝트 예시"
+expires = 2027-06-30

@@ -1,0 +1,76 @@
+# 초안. 이 저장소에서는 실행되지 않는다(.github/workflows 밖에 있다).
+# 사용자가 승인한 전용 저장소의 기본 브랜치에 .github/workflows/hn-build.yml로 직접 올려야 쓸 수 있다.
+# 수동 실행만 받는다. 비밀값, 쓰기 권한, push·PR 트리거, 배포, 서명이 없다. 내용이 바뀌면 엔진의 계약 검사에서 거절된다.
+name: hn-build
+run-name: hn ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: { description: 엔진의 요청 ID, required: true, type: string }
+      commit: { description: 빌드할 커밋(40자리), required: true, type: string }
+      profile: { description: 빌드 프로필, required: true, type: choice, options: [dotnet-console] }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hn-${{ inputs.request_id }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
+    env:  # 입력은 명령에 끼워 넣지 않고 환경 변수로만 읽는다
+      REQUEST_ID: ${{ inputs.request_id }}
+      COMMIT: ${{ inputs.commit }}
+      PROFILE: ${{ inputs.profile }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: 입력 확인
+        run: |
+          if ($env:REQUEST_ID -cnotmatch '\Ahnr-[0-9a-f]{32}\z') { throw 'request_id' }
+          if ($env:COMMIT -cnotmatch '\A[0-9a-f]{40}\z') { throw 'commit' }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: 빌드, 시험, 결과 기록
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -ne $env:COMMIT) { throw "다른 커밋입니다: $head" }
+          $out = Join-Path $env:RUNNER_TEMP 'hn-out'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          dotnet publish win/SlugTool/SlugTool.csproj -c Release -o $out/files *> $env:RUNNER_TEMP/build.log
+          $build = $LASTEXITCODE
+          Get-Content $env:RUNNER_TEMP/build.log
+          $test = $null
+          if ($build -eq 0) {
+            dotnet $out/files/SlugTool.dll --self-test
+            $test = $LASTEXITCODE
+          }
+          $files = @()
+          if (Test-Path $out/files) {
+            $files = @(Get-ChildItem $out/files -File | Sort-Object Name | ForEach-Object {
+              [ordered]@{ name = $_.Name; size = $_.Length; sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() } })
+          }
+          [ordered]@{
+            schema = 1; request_id = $env:REQUEST_ID; repository = $env:GITHUB_REPOSITORY; commit = $head; profile = $env:PROFILE
+            run_id = [long]$env:GITHUB_RUN_ID; run_attempt = [int]$env:GITHUB_RUN_ATTEMPT
+            runner = [ordered]@{ os = [System.Environment]::OSVersion.VersionString; image = "$env:ImageOS $env:ImageVersion"; dotnet = (dotnet --version).Trim() }
+            build_exit = $build; test_exit = $test; files = $files; signed = $false
+          } | ConvertTo-Json -Depth 5 | Out-File $out/result.json -Encoding utf8NoBOM
+          "FAILED=$([int]($build -ne 0 -or $test -ne 0))" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: hn-result-${{ inputs.request_id }}
+          path: ${{ runner.temp }}/hn-out
+          if-no-files-found: error
+          retention-days: 7
+      - name: 실패 표시
+        if: env.FAILED != '0'
+        run: exit 1

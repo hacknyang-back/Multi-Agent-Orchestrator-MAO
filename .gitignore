@@ -1,0 +1,15 @@
+# 비밀·실행 데이터·가상환경·DB·증거는 Git에서 제외
+.venv/
+.tools/
+data/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.env
+*.key
+secrets/
+# 내부 작업 지시서(공개하지 않음)
+HackNyang_Orchestrator_*.md

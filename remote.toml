@@ -1,0 +1,20 @@
+# 원격 빌드(Windows). 여기 적힌 저장소·워크플로·프로필만 쓸 수 있고, 요청으로는 바꿀 수 없다.
+# provider = "mock"이면 외부로 아무것도 보내지 않는다.
+schema = 1
+
+[target.demo-win]
+provider = "mock"
+repo = "example-owner/hn-poc-win"            # 자리표시자. 실제 연결을 승인할 때 전용 연습 저장소로 바꾼다
+workflow = "hn-build.yml"                    # 원격 저장소의 .github/workflows/ 아래 이름. 내용은 remote/hn-build.yml과 같아야 한다
+workflow_ref = "main"                        # 워크플로를 실행할 브랜치. 빌드할 커밋과는 따로 확인한다
+profiles = ["dotnet-console"]
+
+[profile.dotnet-console]
+runner = "windows-latest"
+outputs = ["SlugTool.dll", "SlugTool.exe"]   # 반드시 있어야 하는 산출물
+
+# 실제 연결. 사용자가 저장소, 보낼 내용, 권한, 비용 범위를 승인한 뒤에만 적는다. 서버도 HN_REMOTE=1로 시작해야 한다.
+# [connection]
+# approved_by = "이름"
+# on = 2026-01-01
+# token_file = "~/.config/hacknyang/github.token"   # 0600. 전용 저장소 하나에 Actions 읽기·쓰기, Contents 읽기만 있는 토큰

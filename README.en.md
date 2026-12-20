@@ -1,0 +1,156 @@
+<div align="center">
+  <img src="docs/images/hero.webp" width="820" alt="Archon, the official HackNyang MAO mascot: a white robot cat with a gold crown and a conductor's baton">
+  <h1>HackNyang MAO</h1>
+  <p><strong>Multi-Agent Orchestrator · Archon</strong></p>
+  <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
+  <p><a href="README.md">한국어</a> · English</p>
+  <p>
+    <img src="https://img.shields.io/badge/version-0.1.0--alpha-d4af37" alt="version 0.1.0-alpha">
+    <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
+    <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
+    <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
+    <img src="https://img.shields.io/badge/real_accounts-unverified-b45309" alt="real accounts unverified">
+  </p>
+  <p><a href="#screens">Screens</a> · <a href="#how-it-works">How it works</a> · <a href="#quick-start">Quick start</a> · <a href="#safety">Safety</a> · <a href="#verification-and-limits">Verification</a> · <a href="#documents">Documents</a></p>
+</div>
+
+> [!WARNING]
+> **This is an alpha. Integration with real Claude and ChatGPT subscription accounts has NOT been verified.**
+> The subscription workers have only been tested by running the installed official CLIs against **local stub servers**. No real sign-in, real model response, or real limit or billing signal has ever been observed.
+> The mock worker lets you try the whole flow without any account.
+
+## What it does
+
+Ask for one feature in a small repository and MAO takes it along a single path: **design → implement → independent tests → policy check → two independent reviews → verdict → final human approval → local commit and tag.**
+The browser and the terminal client (`hnctl`) work on the same tasks.
+
+| | |
+|---|---|
+| **A person decides** | Every file write is approved or denied; the reason for a denial goes back to the agent. Only a person finalizes a result. |
+| **Subscriptions first** | Uses the official tools of your Claude and ChatGPT subscriptions. It **never switches to a paid API or extra credits by itself.** |
+| **Usage limits** | When a subscription hits its limit, the other subscription worker takes over, or MAO waits for the reset and resumes on its own. |
+| **Isolation** | Workers and tests run in separate sandboxes with no network. If isolation is unavailable, nothing runs. |
+| **Recovery** | Pause and resume, or restart after a crash; the ledger drives the same task forward. Commit and tag are created exactly once. |
+| **Evidence** | Records which tree was accepted on which tests, reviews and approvals, with hashes. |
+
+## Screens
+
+All screenshots show the real MAO with **local stub servers** in place of the AI providers, working on a practice repository. The user interface is currently Korean only.
+
+### Write approval and worker handover
+
+The Claude subscription hit its 5-hour limit and the Codex subscription took over.
+
+![Task screen: the implementing agent waits for a file-write approval; the live log shows the handover from the Claude subscription to the ChatGPT subscription](docs/images/approval-handover.webp)
+
+### Final approval: decide from tests, two reviews and the diff
+
+![Final approval screen with code review, requirement check, diff, test output and approve / redo / reject buttons](docs/images/final-approval.webp)
+
+| Home: what needs a decision | New request and worker choice |
+|---|---|
+| ![Home screen with one pending decision, projects and recently finished tasks](docs/images/home.webp) | ![Project screen with a request box and a choice of Claude subscription, ChatGPT subscription or mock worker](docs/images/start.webp) |
+
+| Result and verification status | Phone: waiting for a limit reset |
+|---|---|
+| ![Done screen with commit, branch, tag and per-item verification status; stub reviews are marked unverified](docs/images/done.webp) | <img src="docs/images/limit-wait-mobile.webp" width="280" alt="Phone screen saying the task resumes by itself when the limit resets, with resume-now and turn-off-auto-resume buttons"> |
+
+Reviews produced by a stand-in stay **unverified** even after the result is finalized. That is intentional.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Request] --> B[Design] --> C[Implement]
+  C -. file write .-> H1{{Human approval}}
+  C --> D[Tests] --> E[Policy check]
+  E --> F[Code review]
+  E --> G[Requirement check]
+  F --> J[Verdict]
+  G --> J
+  J -- rework · 2 rounds by default --> C
+  J --> H2{{Final approval}} --> K[Local commit and tag]
+```
+
+```mermaid
+flowchart LR
+  U[Browser · hnctl] -->|HTTP · WebSocket| API[FastAPI<br/>127.0.0.1]
+  API --> WF[LangGraph<br/>steps and branches]
+  WF --> M[Execution Manager<br/>approval, resume, finalize]
+  M --> L[(Ledger<br/>SQLite)]
+  M -->|JSON Lines| S[Sandboxed runner<br/>Claude · Codex · mock]
+  M --> T[Test sandbox<br/>no network]
+  S -->|unix socket| R[Host relay<br/>fixed destination, model, tools<br/>watches limit and paid signals]
+  R --> P[AI provider]
+```
+
+## Quick start
+
+Ubuntu 22.04 with `bwrap`, `systemd-run --user`, `taskset`, `git` and `python3-venv`. The setup script uses no sudo and installs only inside the project folder.
+
+```bash
+git clone https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO.git
+cd Multi-Agent-Orchestrator-MAO
+./bootstrap.sh                                              # creates .tools/ and .venv/
+.venv/bin/python -m hacknyang.demo_target ~/hn-poc-target   # practice repository
+.venv/bin/python -m hacknyang.api                           # server on 127.0.0.1:18720
+```
+
+In another terminal:
+
+```bash
+.venv/bin/hnctl web                      # one-time browser link
+.venv/bin/hnctl start --target demo --task "Add a slugify function."   # mock worker unless you name one
+.venv/bin/hnctl board                    # what needs your decision
+```
+
+The mock worker calls no AI and walks through the whole flow with a scripted scenario. Repositories MAO may work on are listed in `targets.toml`.
+
+### Connecting subscriptions (unverified)
+
+```bash
+claude setup-token                 # requires Claude Code
+.venv/bin/hnctl login claude
+.venv/bin/hnctl login codex        # requires the Codex CLI
+.venv/bin/hnctl workers
+.venv/bin/hnctl start --target demo --task "…" --worker claude   # or codex
+```
+
+> [!IMPORTANT]
+> **Turn off paid extra usage and automatic credit top-up on both accounts first.** MAO stops when it sees a paid signal, but the real form of those signals has not been confirmed. Only your account settings can reliably prevent a charge.
+
+This is a **personal tool** for using your own subscriptions, not for serving other people's logins. Check each provider's current usage policy.
+
+## Safety
+
+- **Loopback only**, with authentication on both HTTP and WebSocket.
+- **Credentials stay on the host.** API keys and ChatGPT tokens are read only by the host relay. One exception: the Claude subscription token is placed in the environment of the official CLI inside the sandbox, because that CLI authenticates itself.
+- **Only a person opens a paid path.** The paid API worker needs both `HN_LIVE=1` on the server and `--live` on the request, and is never an automatic fallback.
+- **Writes are approved one by one.** Protected paths, paths outside the work folder and symlink tricks are refused without asking.
+- **No self-grading.** Tests run in a separate sandbox, the two reviewers cannot see each other, and a person finalizes.
+- **Never merges into your default branch and never pushes.**
+
+## Verification and limits
+
+| Suite | Result (v0.1.0-alpha) |
+|---|---|
+| Automated tests, SQLite | 353 passed, 0 failed |
+| Automated tests, PostgreSQL | 337 passed, 0 failed, 16 skipped (migration and ledger tests that must start on SQLite) |
+| External AI calls · real account sign-ins | **0** |
+
+Passing these tests is not a live-account pass. See [verification](docs/VERIFICATION.md) (Korean).
+
+**Current limits**
+- Real subscription accounts, real model quality and real limit or billing signals are unverified
+- Runs a fixed 8-step flow; it does not split a goal into many tasks
+- No per-role worker assignment or local LLM yet; real remote Windows builds are unverified
+- Checked on one Ubuntu 22.04 setup and on Chromium only
+
+## Documents
+
+The detailed documents are in Korean: [guide](docs/GUIDE.md) · [architecture](docs/ARCHITECTURE.md) · [development history](docs/HISTORY.md) · [verification](docs/VERIFICATION.md) · [changelog](CHANGELOG.md) · [next steps](NEXT.md)
+
+## License and brand
+
+- **No project license has been chosen yet**; all rights are reserved unless permission is given. The HackNyang Shared Foundation files under `hacknyang/web/sf/` are [Apache-2.0](hacknyang/web/sf/LICENSE) ([NOTICE](hacknyang/web/sf/NOTICE)).
+- **Archon** is the official mascot of HackNyang MAO; [`MAO.png`](MAO.png) is the official brand image.
