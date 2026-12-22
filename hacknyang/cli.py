@@ -192,6 +192,10 @@ def login(a, cfg) -> int:
         return 1
 
 
+def lost(u) -> str:
+    return f" + 미확인 {u['tokens_unknown']}회분" if u["tokens_unknown"] else ""
+
+
 def show_task(t):
     kind = {"stub": ", 시험용 대역"}.get(t["mode"], "")
     print(f"작업 ID     : {t['id']}  (대상 {t['target']}, {t['worker_title']}{kind}, 시도 {t['attempt']})")
@@ -221,7 +225,12 @@ def show_task(t):
     if u["cost_unknown"] and u["cost_usd"] is not None:
         cost += " + 미확인분(중단된 호출)"
     mock = " ※모의 수치" if {"mock", "stub"} & set(u["sources"]) else ""
-    print(f"사용량      : 호출 {u['calls']}회, 토큰 {u['tokens'] or '미확인'}, 비용 {cost}{mock}")
+    print(f"사용량      : 호출 {u['calls']}회, 토큰 {u['tokens'] or '미확인'}{lost(u) if u['tokens'] else ''}, 비용 {cost}{mock}")
+    for step, r in u["by_step"].items():
+        print(f"  {step:<12}: {t['metrics']['role_s'].get(step, 0)}초, 호출 {r['calls']}회, 토큰 {r['tokens'] or '미확인'}{lost(r) if r['tokens'] else ''}")
+    if len(u["by_worker"]) > 1:
+        for key, r in u["by_worker"].items():
+            print(f"  {WORKERS[key].title if key in WORKERS else key}: 호출 {r['calls']}회, 토큰 {r['tokens'] or '미확인'}{lost(r) if r['tokens'] else ''}")
     if b := t["budget"]:
         for s in b["scopes"]:
             print(f"예산({s['scope']}) : {s['limit_usd']:.2f} USD 중 {s['spent_usd']:.4f} 사용, {s['reserved_usd']:.2f} 예약" + ("  ※경보점 초과" if s["alert"] else ""))
@@ -245,6 +254,13 @@ def show_board(b):
             "stopped": lambda: (f"멈춤: {a['reason']}", f"hnctl status {tid}"), "cost": lambda: (f"비용 확인: {a['step']} 호출", f"hnctl settle {rid} --usd <금액>"),
             "remote_planned": lambda: ("원격 빌드 승인", f"hnctl remote list {tid}"), "remote_unknown": lambda: ("원격 실행 확인", f"hnctl remote check {rid}")}[a["kind"]]()
         print(f"  {line(what)}  [{t['target']}] {line(t['prompt'])[:60]}\n      {how}")
+    if b["open"]:
+        print("프로젝트별")
+        for name in sorted({t["target"] for t in b["open"]}):
+            mine = [t for t in b["open"] if t["target"] == name]
+            n = {"결정할 일": sum(len(t["asks"]) for t in mine), "진행 중": sum(t["state"] == "running" for t in mine),
+                 "순서 대기": sum(t["state"] == "queued" for t in mine), "한도 대기": sum(bool(t["resume_at"]) for t in mine)}
+            print(f"  {line(name)}: " + (", ".join(f"{k} {v}건" for k, v in n.items() if v) or "다음 단계 준비 중"))
     for title, rows in (("진행 중과 순서 대기", [t for t in b["open"] if t["state"] in ("queued", "running")]),
                         ("한도가 풀리면 이어갈 작업", [t for t in b["open"] if t["resume_at"]]), ("최근 끝난 작업", b["recent"])):
         if rows:

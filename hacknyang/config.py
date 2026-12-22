@@ -3,11 +3,20 @@ import fcntl
 import os
 import re
 import secrets
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+class BadTargets(KeyError):
+    """targets.toml을 읽을 수 없거나 그 프로젝트의 칸이 잘못되었다. 프로젝트를 찾지 못한 것과 같이 다루되, 까닭을 알린다."""
+
+    def __str__(self):
+        return self.args[0]
 
 
 @dataclass
@@ -87,11 +96,20 @@ class Config:
         return self.data / "postgres.json"
 
     def _secret_file(self, name: str, nbytes: int) -> str:
+        """없으면 만든다. 다 쓴 파일만 제자리에 놓으므로, 도중에 죽어도 빈 값이 비밀로 쓰이지 않는다."""
         p = self.data / name
-        if not p.exists():
-            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        if not p.exists() or not p.read_text().strip():
+            fd, tmp = tempfile.mkstemp(dir=self.data)  # 권한은 0600
             with os.fdopen(fd, "w") as f:
                 f.write(secrets.token_hex(nbytes))
+            try:
+                if p.exists() and not p.read_text().strip():
+                    p.unlink()
+                os.link(tmp, p)
+            except (FileExistsError, FileNotFoundError):
+                pass  # 동시에 시작한 다른 프로세스가 먼저 만들었다
+            finally:
+                os.unlink(tmp)
         return p.read_text().strip()
 
     @property
@@ -104,14 +122,38 @@ class Config:
         """이 엔진 인스턴스(데이터 디렉터리)의 고정 라벨. 샌드박스 유닛 이름에 쓴다."""
         return self._secret_file("instance_id", 4)
 
+    @property
+    def alive(self) -> Path:
+        """작업이 도는 동안 시계가 매초 만지는 빈 파일. 고친 시각만 쓴다."""
+        return self.data / "alive"
+
+    def last_alive(self) -> str | None:
+        return datetime.fromtimestamp(self.alive.stat().st_mtime, timezone.utc).isoformat(timespec="milliseconds") if self.alive.exists() else None
+
     def targets(self) -> dict:
-        return tomllib.loads(self.targets_file.read_text())
+        try:
+            return tomllib.loads(self.targets_file.read_text())
+        except (OSError, ValueError) as e:  # 문법 오류와 UTF-8이 아닌 글자
+            raise BadTargets(f"targets.toml을 읽지 못했습니다. 파일을 고친 뒤 다시 하세요: {e}")
+
+    @staticmethod
+    def target_problem(name, t) -> str | None:
+        """이 프로젝트의 칸에서 빠졌거나 틀린 것. 다른 프로젝트는 그대로 쓸 수 있다."""
+        cmd = t.get("test_cmd") if isinstance(t, dict) else None
+        return f"targets.toml의 [{name}]에 repo(저장소 경로)가 없습니다" if not isinstance(t, dict) or not isinstance(t.get("repo"), str) else \
+            f"targets.toml의 [{name}]에 test_cmd(시험 명령 목록)가 없습니다" if not isinstance(cmd, list) or not cmd else None
+
+    @staticmethod
+    def repo_path(repo: str) -> Path:
+        return Path(repo).expanduser().resolve()
 
     def target(self, name: str) -> dict:
         targets = self.targets()
         if name not in targets:
             raise KeyError(name)
+        if problem := self.target_problem(name, targets[name]):
+            raise BadTargets(problem)
         t = dict(targets[name])
-        t["repo"] = Path(t["repo"]).expanduser().resolve()
+        t["repo"] = self.repo_path(t["repo"])
         t.setdefault("protected", [])
         return t

@@ -58,6 +58,8 @@ sequenceDiagram
 - 워커와 시험은 각각 별도 샌드박스: 사용자 네임스페이스, 읽기 전용 루트, `/tmp`만 tmpfs, capability 0, no-new-privileges, **네트워크 없음**, 메모리·프로세스 수 제한, CPU 1코어 고정.
 - 보이는 것은 작업별 worktree, 세션 폴더, 읽기 전용 Python 환경뿐이다. 호스트 홈, 본 저장소의 `.git`, 엔진 DB, 다른 작업은 보이지 않는다.
 - 설계 단계와 검토 역할은 쓸 수 없다. 시험은 승인·커밋될 tree를 그대로 꺼낸 사본에서 돈다.
+- 끝낼 때는 systemd 스코프를 통째로 SIGKILL로 끝낸다. 뜨는 도중에는 `--die-with-parent`가 아직 걸리지 않아, 바깥 프로세스만 죽이면 안쪽 워커가 남기 때문이다.
+- 샌드박스 종료, 중계 닫기, 호출 정산은 멈춤·취소·서버 종료가 겹쳐 와도 끝까지 한다(`sandbox.uncut`).
 
 ## 중계와 자격 증명
 
@@ -90,6 +92,14 @@ sequenceDiagram
 | 웹 주소가 `hn-….localhost` | 쿠키는 포트를 구분하지 않으므로 같은 컴퓨터의 다른 웹 서비스에 가지 않게 |
 
 ## 확장 지점
+
+| 바꿀 것 | 한 곳 |
+|---|---|
+| 워커 종류 | `workers.py`의 표, `relay.py`의 공급자 규칙, 러너 |
+| 이번 호출을 누가 맡는가 | `Manager._choose`. 고른 워커는 호출과 단계에 기록된다 |
+| 무엇을 함께 돌리는가 | `Manager.lanes`(프로젝트마다 하나)와 `slot`(전체 `HN_WORKERS`) |
+| 프로젝트 설정의 검사 | `Config.target_problem` |
+| 사용량과 시간의 집계 | `ledger.tally`, `audit.metrics`. 화면과 `hnctl`은 여기서 나온 값만 보여 준다 |
 
 다른 워커(예: 로컬 LLM)는 `workers.py`에 한 줄, `relay.py`에 공급자 규칙, 필요하면 러너를 더한다. Responses API를 말하는 로컬 서버라면 Codex 러너를 그대로 쓰고 중계 목적지를 루프백으로 고정하면 된다. 아직 만들거나 시험하지 않았다.
 

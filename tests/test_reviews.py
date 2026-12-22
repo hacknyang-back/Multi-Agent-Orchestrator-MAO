@@ -113,7 +113,7 @@ def test_cancel_during_parallel_reviews(server):
     server.wait(task, lambda t: len([s for s in t["steps"] if s["step"] in ROLES and s["session_id"]]) == 2)
     assert server.post(f"/tasks/{task}/cancel")["state"] == "cancelled" and no_scopes(server)
     u = server.get(f"/tasks/{task}")["usage"]["by_step"]
-    assert all(u[r] == {"calls": 1, "cost_usd": None, "cost_unknown": True} for r in ROLES), "끊긴 두 호출 모두 미확인"
+    assert all(u[r] == {"calls": 1, "cost_usd": None, "cost_unknown": True, "tokens": {}, "tokens_unknown": 1} for r in ROLES), "끊긴 두 호출 모두 미확인"
     assert not results(server, task) and server.refs(task) == ([], [])
 
 

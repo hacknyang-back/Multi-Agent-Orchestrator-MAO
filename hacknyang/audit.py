@@ -25,11 +25,21 @@ def _at(ts):
     return datetime.fromisoformat(ts)
 
 
+def waited(aps, step, start, end) -> float:
+    """이 단계가 [start, end] 사이에 사람의 쓰기 승인을 기다린 시간(초)."""
+    return sum(max(0.0, (_at(min(end, a["decided_at"])) - _at(max(start, a["created_at"]))).total_seconds())  # 시각은 모두 같은 꼴의 UTC 문자열이다
+               for a in aps if a["kind"] == "tool" and a["step"] == step and a["decided_at"])
+
+
 def metrics(led, task_id) -> dict:
     """경과 시간을 상태별로 나눈다. 병렬로 돈 역할의 시간은 따로 적고 경과 시간에 더하지 않는다."""
     task = led.task(task_id)
-    states = [(_at(e["ts"]), json.loads(e["data"])) for e in led.all(
-        "SELECT ts, data FROM events WHERE task_id=? AND kind='state' ORDER BY seq", task_id)]
+    states = []
+    for e in led.all("SELECT ts, data FROM events WHERE task_id=? AND kind='state' ORDER BY seq", task_id):
+        d = json.loads(e["data"])
+        if down := d.get("down_since"):  # 서버가 꺼져 있던 동안은 멈춘 것이다
+            states.append((max(states[-1][0], _at(down)), {"to": "stopped"}))
+        states.append((_at(e["ts"]), d))
     end = states[-1][0] if task["state"] in TERMINAL else datetime.now(timezone.utc)
     spans = {"queued": 0.0, "running": 0.0, "waiting_approval": 0.0, "stopped": 0.0, "limit": 0.0}
     for (t0, d), (t1, _) in zip(states, [*states[1:], (end, None)]):
@@ -39,10 +49,8 @@ def metrics(led, task_id) -> dict:
     human = [a for a in aps if a["state"] in ("approved", "denied") and not (a["reason"] or "").startswith("policy:")]
     roles = {}
     for c in led.all("SELECT step, started_at, ended_at FROM calls WHERE task_id=? AND ended_at IS NOT NULL AND state<>'released'", task_id):
-        roles[c["step"]] = roles.get(c["step"], 0.0) + (_at(c["ended_at"]) - _at(c["started_at"])).total_seconds()
-    for a in aps:
-        if a["kind"] == "tool" and a["decided_at"] and a["step"] in roles:
-            roles[a["step"]] = max(0.0, roles[a["step"]] - (_at(a["decided_at"]) - _at(a["created_at"])).total_seconds())
+        a, b = c["started_at"], c["ended_at"]
+        roles[c["step"]] = roles.get(c["step"], 0.0) + max(0.0, (_at(b) - _at(a)).total_seconds() - waited(aps, c["step"], a, b))
     by = lambda reason: sum(d.get("reason") == reason for _, d in states)  # noqa: E731
     interventions = {"승인": sum(a["state"] == "approved" for a in human), "거절": sum(a["state"] == "denied" and not a["action"] for a in human),
                      "재작업 요청": sum(a["action"] == "rework" for a in human), "중단": by("user_pause"), "재개": by("user_resume"),

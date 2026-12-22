@@ -5,7 +5,7 @@
   <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
   <p><a href="README.md">한국어</a> · English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.0--alpha-d4af37" alt="version 0.1.0-alpha">
+    <img src="https://img.shields.io/badge/version-0.1.1--alpha-d4af37" alt="version 0.1.1-alpha">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
@@ -49,7 +49,7 @@ The Claude subscription hit its 5-hour limit and the Codex subscription took ove
 
 | Home: what needs a decision | New request and worker choice |
 |---|---|
-| ![Home screen with one pending decision, projects and recently finished tasks](docs/images/home.webp) | ![Project screen with a request box and a choice of Claude subscription, ChatGPT subscription or mock worker](docs/images/start.webp) |
+| ![Home screen with two pending decisions, a queued task, the status of three projects and recently finished tasks](docs/images/home.webp) | ![Project screen with a request box and a choice of Claude subscription, ChatGPT subscription or mock worker](docs/images/start.webp) |
 
 | Result and verification status | Phone: waiting for a limit reset |
 |---|---|
@@ -132,10 +132,10 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.1.0-alpha) |
+| Suite | Result (v0.1.1-alpha candidate) |
 |---|---|
-| Automated tests, SQLite | 353 passed, 0 failed |
-| Automated tests, PostgreSQL | 337 passed, 0 failed, 16 skipped (migration and ledger tests that must start on SQLite) |
+| Automated tests, SQLite | 414 passed, 0 failed |
+| Automated tests, PostgreSQL | 397 passed, 17 skipped (migration and ledger tests that must start on SQLite) |
 | External AI calls · real account sign-ins | **0** |
 
 Passing these tests is not a live-account pass. See [verification](docs/VERIFICATION.md) (Korean).

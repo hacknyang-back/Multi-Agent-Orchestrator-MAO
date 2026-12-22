@@ -7,7 +7,7 @@ import asyncio
 import json
 import secrets
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from . import audit, workflow
-from .config import Config
+from .config import BadTargets, Config
 from .gitops import GitError
 from .ledger import TERMINAL, Conflict, Ledger
 from .manager import LiveNotReady, Manager, Stale
@@ -128,6 +128,10 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     app = FastAPI(title="HackNyang MAO", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
+    @app.exception_handler(BadTargets)
+    async def bad_targets(request, e):
+        return JSONResponse({"detail": {"code": "bad_targets", "message": str(e)}}, 409)
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if request.headers.get("host") not in web.hosts:
@@ -191,10 +195,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         r.set_cookie(COOKIE, cookie, max_age=SESSION_TTL, httponly=True, samesite="strict", path="/")
         return r
 
-    def call(fn, *args):
+    @contextmanager
+    def errors():
         """도메인 오류를 구분되는 HTTP 오류로 바꾼다."""
         try:
-            return fn(*args)
+            yield
+        except BadTargets:
+            raise  # 까닭을 담아 409로 답한다(bad_targets)
         except KeyError:
             raise HTTPException(404, {"code": "not_found", "message": "대상을 찾을 수 없습니다"})
         except Conflict as e:
@@ -212,13 +219,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         except SandboxUnavailable as e:
             raise HTTPException(503, {"code": "sandbox_unavailable", "message": f"격리 환경을 쓸 수 없습니다: {e}"})
 
+    def call(fn, *args):
+        with errors():
+            return fn(*args)
+
     async def acall(fn, *args):
-        try:
+        with errors():
             return await fn(*args)
-        except KeyError:
-            raise HTTPException(404, {"code": "not_found", "message": "대상을 찾을 수 없습니다"})
-        except Conflict as e:
-            raise HTTPException(409, {"code": "invalid_transition", "message": str(e)})
 
     def approvals_of(led, task_id, only_pending):
         rows = led.all("SELECT * FROM approvals WHERE task_id=? " + ("AND state='pending' " if only_pending else "")
@@ -233,12 +240,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             now_hash = app.state.mgr.policies.effective(t["target"]).hash
         except (PolicyError, KeyError):
             now_hash = None
-        w = worker_of(t)
+        w, aps = worker_of(t), led.all("SELECT kind, step, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
         return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id),
                 "last_seq": led.one("SELECT COALESCE(MAX(seq),0) FROM events WHERE task_id=?", task_id)[0],
                 "pending_approvals": approvals_of(led, task_id, True), "usage": led.usage(task_id),
                 "metrics": audit.metrics(led, task_id), "budget": app.state.mgr.budget_view(t),
-                "steps": [{**dict(r), "result": json.loads(r["result"]) if r["result"] else None} for r in led.all(
+                "steps": [{**dict(r), "wait_s": audit.waited(aps, r["step"], r["started_at"], r["ended_at"]) if r["ended_at"] else None,
+                           "result": json.loads(r["result"]) if r["result"] else None} for r in led.all(
                     "SELECT step,round,status,tree,session_id,worker,attempt,started_at,ended_at,result FROM step_runs "
                     "WHERE task_id=? ORDER BY started_at", task_id)],
                 "side_effects": [dict(r) for r in led.all("SELECT key,status,result FROM side_effects WHERE task_id=?",
@@ -253,7 +261,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def targets():
         rows = app.state.led.all("SELECT target, state, COUNT(*) AS n FROM tasks GROUP BY target, state")
         return {"live_enabled": cfg.live, "targets": [
-            {"name": name, "repo": Path(t["repo"]).name, "protected": t.get("protected", []),
+            {"name": name, "problem": (problem := cfg.target_problem(name, t)), "repo": None if problem else Path(t["repo"]).name, "protected": [] if problem else t.get("protected", []),
              "states": {r["state"]: r["n"] for r in rows if r["target"] == name}} for name, t in cfg.targets().items()]}
 
     @app.get("/workers", dependencies=[Depends(auth)])
@@ -310,7 +318,10 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/tasks/{task_id}/events", dependencies=[Depends(auth)])
     async def events(task_id: str, after_seq: int = 0):
         view(app.state.led, task_id)
-        return app.state.led.events_after(task_id, after_seq)
+        out = []
+        while rows := app.state.led.events_after(task_id, out[-1]["seq"] if out else after_seq):
+            out += rows
+        return out
 
     @app.get("/tasks/{task_id}/evidence", dependencies=[Depends(auth)])
     async def evidence(task_id: str):

@@ -39,7 +39,7 @@ PostgreSQL 패키지를 지웁니다. PostgreSQL로 전환해 둔 상태라면 �
 .venv/bin/hnctl approve <request-id>
 .venv/bin/hnctl pause <task-id>
 .venv/bin/hnctl resume <task-id>
-.venv/bin/hnctl cancel <task-id>                 # 재개할 수 없음
+.venv/bin/hnctl cancel <task-id>                 # 재개할 수 없음. 확정 커밋을 이미 만든 작업은 취소되지 않고, resume으로 마무리한다
 .venv/bin/hnctl web [task-id]                    # 브라우저로 열 일회용 링크
 ```
 
@@ -98,7 +98,13 @@ diff, 시험 출력만 받고 서로의 결론은 보지 못합니다. 한쪽이
 승인 화면 맨 위에 표시됩니다. 검토 결과만으로 확정하지 않습니다. 확정은 항상 사람이 합니다.
 고쳐야 할 지적이 나오면 정책에 정한 조건과 횟수 안에서만 자동으로 다시 고칩니다(아래 "통합 판정과 재작업").
 
-기본은 한 번에 하나씩 실행합니다. 메모리에 여유가 있으면 서버를 `HN_WORKERS=2`로 시작해 두 검토를 동시에 돌릴 수 있습니다.
+### 여러 프로젝트
+
+- 작업은 **프로젝트마다 하나씩** 차례로 돕니다. 프로젝트끼리는 번갈아 돌아서, 한 곳에 쌓인 작업이 다른 프로젝트를 막지 않습니다.
+- 동시에 도는 작업은 기본 하나입니다. 승인을 기다리는 작업도 자리를 차지합니다. 메모리에 여유가 있으면 서버를 `HN_WORKERS=2`로 시작하세요.
+  서로 다른 프로젝트의 작업 둘을 함께 돌리고, 한 작업 안에서는 두 검토를 동시에 돌립니다. 에이전트 샌드박스는 어느 때나 이 수를 넘지 않습니다.
+- 첫 화면과 `hnctl board`는 프로젝트마다 결정할 일, 진행 중, 순서 대기, 한도 대기가 몇 건인지 보여 줍니다. 프로젝트 화면의 목록은 보고 있는 동안 스스로 새로워집니다.
+- `targets.toml`의 한 칸이 잘못되면 그 프로젝트만 쓸 수 없고 까닭이 표시됩니다. 파일 전체를 읽을 수 없으면 고칠 때까지 요청을 까닭과 함께 거절합니다.
 
 기본 데모(Fake 워커)의 흐름: 설계 → `NOTES.md` 쓰기 요청(거부해 보세요) → `src/textkit/slugify.py` 쓰기 요청(승인)
 → 격리 샌드박스에서 `pytest` → 최종 승인 요청 → 승인하면 연습 저장소에 브랜치 `hn/<task-id>`와 태그 `hn-<task-id>`가
@@ -112,7 +118,7 @@ git -C ~/hn-poc-target log --all --oneline --decorate
 
 | 상태 | 뜻 | 다음 행동 |
 |---|---|---|
-| `queued` / `running` | 대기·실행 중 (동시 워커 1개) | `watch` |
+| `queued` / `running` | 순서 대기 · 실행 중 | `watch` |
 | `waiting_approval` | 도구 승인 또는 최종 승인 대기 | `approvals` → `approve` / `deny` |
 | `stopped` | 멈춤. 이유는 `status`에 표시 | `resume` 또는 `cancel` |
 | `succeeded` / `cancelled` / `failed` | 종료 | — |
@@ -121,7 +127,10 @@ git -C ~/hn-poc-target log --all --oneline --decorate
   되고 끊긴 도구 승인 요청은 무효화됩니다. `hnctl resume`으로 같은 세션에서 이어갑니다. 자동으로 재개하지 않습니다.
 - **최종 승인 대기 중에 죽었다면** 요청이 그대로 남아 있습니다. 재시작 뒤 그 요청을 승인하면 됩니다.
 - **승인 직후·Git 작업 도중 죽었다면** `resume` 하면 실제 브랜치·태그를 대조해 남은 동작만 수행합니다(재승인 없음).
-- `stopped` 이유 예: `user_pause`, `server_restart`, `approval_timeout`(30분), `session_missing`, `worktree_missing`,
+  커밋이 이미 만들어졌으면 `cancel`은 거절됩니다. 저장소에 커밋이 있는데 "취소됨"으로 남기지 않기 위해서입니다.
+- **승인을 기다리는 동안 워커가 죽었다면**(메모리 부족 등) `stopped (runner_exit)`가 되고 그 요청은 무효화됩니다. `resume` 하면 같은 쓰기를 다시 묻습니다.
+- 사람이 답하는 데 걸린 시간은 단계 제한 시간(`step_timeout_s`)에 넣지 않습니다. 답을 기다리는 한도는 `approval_ttl_s`입니다.
+- `stopped` 이유 예: `user_pause`, `server_restart`, `runner_exit`(워커가 답을 마치지 못하고 끝남), `approval_timeout`(30분), `session_missing`, `worktree_missing`,
   `usage_limit`(구독 한도. 시각을 알면 스스로 이어감), `paid_credit`, `login_required`, `git_error`, `step_timeout`, `test_infra_error`, `budget_exhausted`, `cost_unknown`(비용을 받지 못한 호출 뒤 다음 유료 호출 보류). `failed` 이유: `rework_limit`, `unapproved_change`.
 
 ### PostgreSQL로 옮기기 (선택)
@@ -213,7 +222,7 @@ API 키는 호스트의 중계 프로세스만 읽습니다. 워커 샌드박스
 | `HN_TARGETS` | `./targets.toml` | 대상 저장소 목록 |
 | `HN_KEY_FILE` | `~/.config/hacknyang/anthropic.key` | 유료 API 전용 키 파일 |
 | `HN_MODEL` | `claude-sonnet-5-5` | Claude 모델(구독과 API 공통) |
-| `HN_WORKERS` | `1` | 동시에 도는 에이전트 샌드박스 수. `2`면 두 검토가 겹쳐 실행됨(유료 호출은 항상 하나씩) |
+| `HN_WORKERS` | `1` | 동시에 도는 작업 수이자 에이전트 샌드박스 수. `2`면 서로 다른 프로젝트의 작업 둘이, 또는 한 작업의 두 검토가 겹쳐 돈다. 유료 API의 검토도 겹친다(예산은 호출마다 미리 예약) |
 | `HN_STEP_TIMEOUT` | `900` | 에이전트 단계 1회의 시간 상한(초) |
 | `HN_APPROVAL_TTL` | `1800` | 도구 승인 만료(초) |
 | `HN_FAKE_SCENARIO` | `demo` | Fake 시나리오: `demo` / `rework` / `always_fail` / `hostile` / `review_conflict` / `review_error` / `review_hang` / `review_slow` / `limit` / `limit_unknown` |
@@ -260,10 +269,10 @@ hnctl rework <request-id> --reason "무엇을 고칠지"   # 최종 승인 대�
 설정: `budget_usd`(작업), `project_budget_usd`(프로젝트 누적, 0이면 끔), `call_usd`(호출 하나), `alert_at`(경보점).
 
 ```
-hnctl status <task>                    # 예산, 시간(실행·승인 대기·멈춤), 재작업, 사람의 개입
+hnctl status <task>                    # 예산, 시간(실행·승인 대기·멈춤), 에이전트별 시간·호출·토큰, 재작업, 사람의 개입
 hnctl settle <call-id> --usd 0.12      # 받지 못한 비용 적기
 hnctl evidence <task>                  # 결과별 통과·실패·미검증·평가 후 변경
-hnctl verify <task>                    # 확정한 뒤 달라진 내용을 시험부터 다시 검증
+hnctl verify <task>                    # 확정한 뒤 달라진 내용을 시험부터 다시 검증. 검토는 그 작업의 워커가 한다(--worker로 변경, 유료 API는 --live 필요)
 python -m hacknyang.compare --template # 효율 비교 양식. 조건이 다르거나 모의 값이면 결론을 유보한다
 ```
 

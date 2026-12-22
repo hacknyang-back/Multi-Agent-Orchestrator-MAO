@@ -177,7 +177,7 @@ def test_relay_passes_only_this_plan_token(tmp_path):
 def test_claude_limit_waits_for_reset(plan):
     """한 워커만 있으면(wait) 풀리는 시각에 같은 세션으로 이어간다."""
     edit(plan, 'on_limit = "switch"', 'on_limit = "wait"')
-    reset = time.time() + 6
+    reset = time.time() + 15  # 느린 컴퓨터에서는 CLI가 떠서 한도에 닿기까지 몇 초가 걸린다
     plan.claude.faults = [None, claude_limit(reset)]
     t = start(plan, "claude")
     w = plan.wait(t, "stopped")

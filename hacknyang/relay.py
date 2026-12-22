@@ -9,6 +9,7 @@ import hmac
 import http.server
 import json
 import socketserver
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -242,6 +243,10 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64  # 기본값 5는 접속이 몰리면 unix 소켓이 바로 거절한다(EAGAIN)
 
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):  # 멈추거나 취소하면 워커가 답을 받다 말고 끊는다. 오류가 아니다
+            super().handle_error(request, client_address)
+
 
 class Relay:
     active = set()  # 지금 열려 있는 중계. 같은 구독을 쓰는 다른 단계에도 멈춤을 알린다
@@ -251,6 +256,7 @@ class Relay:
         self.remaining = max_requests  # 이 중계(단계 1회 실행)가 공급자로 보낼 수 있는 요청 수
         self.sent = 0  # 실제로 공급자에 보내기 시작한 요청 수. 0이면 비용이 생기지 않은 것이 확실하다
         self.trouble: Trouble | None = None
+        self.unwell: str | None = None  # 마지막 요청이 제대로 끝나지 않은 까닭. 시간이 다 되면 사람에게 알린다
         self.lock = threading.Lock()
         self.gate = threading.Lock()  # 앞선 응답의 머리글을 판정하기 전에는 다음 요청을 보내지 않는다
         self.server = self.client = None
@@ -328,7 +334,7 @@ class Relay:
                     return self.refuse(403, "relay: 이 작업의 인증이 아닙니다")
                 headers = {k: v for k, v in sent.items() if k in relay.provider.forward} | auth
                 relay.gate.acquire()
-                waiting = True
+                waiting, answering = True, False
 
                 def judged():
                     nonlocal waiting
@@ -340,11 +346,14 @@ class Relay:
                         if relay.trouble:
                             return self.refuse(403, f"relay: {relay.trouble.reason}")
                         relay.sent += 1
+                        relay.unwell = "공급자가 마지막 요청에 답하지 않았습니다"
                     with relay.client.stream("POST", relay.upstream + self.path, content=body, headers=headers) as r:
                         if r.status_code >= 400:
                             return self.failed(r)
                         relay._stop_for(relay.provider.judge(r.status_code, r.headers, b""))
+                        relay.unwell = None
                         judged()
+                        answering = True
                         self.send_response(r.status_code)
                         for k, v in r.headers.items():
                             if k.lower() not in HOP:
@@ -358,6 +367,10 @@ class Relay:
                         self.wfile.write(b"0\r\n\r\n")
                     self.close_connection = True
                 except httpx.HTTPError as e:
+                    relay.unwell = f"공급자와의 연결이 끊겼습니다({type(e).__name__})"
+                    if answering:  # 이미 보내던 답이다. 끝맺음 없이 끊어 잘렸음을 알린다
+                        self.close_connection = True
+                        return
                     self.refuse(502, f"relay: 공급자 연결 실패({type(e).__name__})")  # 예외 본문은 전달하지 않는다
                 finally:
                     judged()
@@ -370,6 +383,7 @@ class Relay:
                     if len(data) > ERROR_BODY:
                         break
                 body = bytes(data[:ERROR_BODY])
+                relay.unwell = f"공급자가 오류로 답했습니다(HTTP {r.status_code})"
                 relay._stop_for(relay.provider.judge(r.status_code, r.headers, body))
                 self.send_response(r.status_code)
                 for k, v in r.headers.items():

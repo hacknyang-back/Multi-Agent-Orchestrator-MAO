@@ -226,14 +226,15 @@ class Ledger:
     def usage(self, task_id) -> dict:
         """이벤트에서 다시 계산한다. calls 표의 정산과 따로 계산하므로 서로 대조할 수 있다."""
         return tally([{**dict(r), "data": json.loads(r["data"])} for r in self.all(
-            "SELECT seq, step, kind, data FROM events WHERE task_id=? AND kind IN ('usage','cost_settled') ORDER BY seq", task_id)])
+            "SELECT seq, step, kind, data FROM events WHERE task_id=? AND kind IN ('usage','cost_settled') ORDER BY seq", task_id)],
+            {c["id"]: c["worker"] for c in self.all("SELECT id, worker FROM calls WHERE task_id=?", task_id)})
 
 
-def tally(events) -> dict:
+def tally(events, workers=None) -> dict:
     """토큰은 호출별 합산. 비용은 세션 누적값이므로 같은 세션의 앞선 값과의 차이만 더한다(줄었으면 새로 센 것).
 
     같은 호출의 보고가 여러 번 오면 마지막 것만 쓴다. 모르는 값은 0으로 채우지 않고 미확인으로 남긴다.
-    구독 호출은 청구가 없으므로 비용에 넣지도, 미확인으로 세지도 않는다.
+    구독 호출은 청구가 없으므로 비용에 넣지도, 미확인으로 세지도 않는다. 토큰을 받지 못한 호출은 tokens_unknown으로 센다.
     """
     calls = {}
     for e in events:
@@ -242,13 +243,15 @@ def tally(events) -> dict:
             calls.get(d["call_id"], {}).update(manual=d["cost_usd"])
         else:
             calls[d.get("call_id") or f"seq{e['seq']}"] = {"step": e["step"], **d}
-    tokens, by_source, by_step, last, unknown = {}, {}, {}, {}, False
-    for c in calls.values():
-        role = by_step.setdefault(c["step"], {"calls": 0, "cost_usd": None, "cost_unknown": False})
-        role["calls"] += 1
-        for k, v in (c.get("tokens") or {}).items():
-            if isinstance(v, int) and v >= 0:
-                tokens[k] = tokens.get(k, 0) + v
+    whole, by_source, by_step, by_worker, last, unknown = {"calls": 0, "tokens": {}, "tokens_unknown": 0}, {}, {}, {}, {}, False
+    for cid, c in calls.items():
+        role = by_step.setdefault(c["step"], {"calls": 0, "cost_usd": None, "cost_unknown": False, "tokens": {}, "tokens_unknown": 0})
+        for part in (whole, role, by_worker.setdefault((workers or {}).get(cid) or "unknown", {"calls": 0, "tokens": {}, "tokens_unknown": 0})):
+            part["calls"] += 1
+            part["tokens_unknown"] += not c.get("tokens")
+            for k, v in (c.get("tokens") or {}).items():
+                if isinstance(v, int) and v >= 0:
+                    part["tokens"][k] = part["tokens"].get(k, 0) + v
         source, total, sid = c.get("source", "unknown"), c.get("cost_usd"), c.get("session_id")
         by_source.setdefault(source, None)
         if source == "plan":
@@ -264,5 +267,5 @@ def tally(events) -> dict:
         by_source[source] = round((by_source.get(source) or 0) + cost, 6)
         role["cost_usd"] = round((role["cost_usd"] or 0) + cost, 6)
     known = [v for v in by_source.values() if v is not None]
-    return {"calls": len(calls), "tokens": tokens, "cost_usd": round(sum(known), 6) if known else None, "cost_unknown": unknown,
-            "sources": sorted(by_source), "by_source": by_source, "by_step": by_step}
+    return {**whole, "cost_usd": round(sum(known), 6) if known else None, "cost_unknown": unknown,
+            "sources": sorted(by_source), "by_source": by_source, "by_step": by_step, "by_worker": by_worker}

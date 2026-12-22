@@ -5,7 +5,7 @@
   <p>AI 에이전트가 설계하고, 고치고, 검토합니다. <b>무엇을 바꿀지는 사람이 결정합니다.</b></p>
   <p>한국어 · <a href="README.en.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.0--alpha-d4af37" alt="버전 0.1.0-alpha">
+    <img src="https://img.shields.io/badge/version-0.1.1--alpha-d4af37" alt="버전 0.1.1-alpha">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="루프백 전용">
@@ -49,7 +49,7 @@ Claude 구독이 5시간 한도에 닿자 Codex 구독이 이어받은 모습입
 
 | 첫 화면: 지금 결정할 일 | 요청과 워커 선택 |
 |---|---|
-| ![첫 화면: 결정할 일 1건과 프로젝트, 최근 끝난 작업](docs/images/home.webp) | ![프로젝트 화면: 요청 입력과 Claude 구독, ChatGPT 구독, 모의 워커 선택](docs/images/start.webp) |
+| ![첫 화면: 결정할 일 2건, 순서를 기다리는 작업, 프로젝트 세 곳의 상태, 최근 끝난 작업](docs/images/home.webp) | ![프로젝트 화면: 요청 입력과 Claude 구독, ChatGPT 구독, 모의 워커 선택](docs/images/start.webp) |
 
 | 확정 결과와 검증 상태 | 휴대전화: 한도 대기 |
 |---|---|
@@ -136,10 +136,10 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 검증과 한계
 
-| 시험 | 결과 (v0.1.0-alpha) |
+| 시험 | 결과 (v0.1.1-alpha 후보) |
 |---|---|
-| 자동 시험, SQLite | 353개 통과, 실패 0 |
-| 자동 시험, PostgreSQL | 337개 통과, 실패 0, 16개 건너뜀(SQLite에서 시작해야 하는 이관·원장 시험) |
+| 자동 시험, SQLite | 414개 통과, 실패 0 |
+| 자동 시험, PostgreSQL | 397개 통과, 17개 건너뜀(SQLite에서 시작해야 하는 이관·원장 시험) |
 | 외부 AI 호출 · 실제 계정 로그인 | **0회** |
 
 시험의 통과는 실기 통과가 아닙니다. 시험 방법과 미검증 목록은 [검증 문서](docs/VERIFICATION.md)에 있습니다.
@@ -158,7 +158,7 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 |---|---|
 | [사용 안내](docs/GUIDE.md) | 설치, 명령, 워커, 정책, 복구, PostgreSQL, 원격 빌드, 환경 변수 |
 | [아키텍처](docs/ARCHITECTURE.md) | 구성 요소, 격리와 인증, 설계 결정 |
-| [개발 기록](docs/HISTORY.md) | 최초 설계부터 STEP 7까지, 바뀐 것과 고친 것 |
+| [개발 기록](docs/HISTORY.md) | 최초 설계부터 안정화까지, 바뀐 것과 고친 것 |
 | [검증](docs/VERIFICATION.md) | 시험 방법, 결과, 검토에서 찾은 문제, 미검증 항목 |
 | [변경 이력](CHANGELOG.md) · [NEXT.md](NEXT.md) | 릴리스별 변경 · 다음 할 일과 로드맵 |
 

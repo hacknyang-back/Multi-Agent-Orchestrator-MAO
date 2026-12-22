@@ -36,7 +36,7 @@ form .row { margin-top: .75rem; }
 .archon { width: 12.5rem; aspect-ratio: 404 / 290; background: url(/archon.webp) center / contain no-repeat;
   mask: linear-gradient(90deg, transparent, #000 12% 88%, transparent), linear-gradient(transparent, #000 10% 84%, transparent); mask-composite: intersect; }
 .band .say { display: grid; gap: .5rem; }
-.band h2 { margin: 0; font-size: 1.5rem; line-height: 1.35; text-wrap: balance; }
+.band :is(h1, h2) { margin: 0; font-size: 1.5rem; line-height: 1.35; text-wrap: balance; }
 .band p { color: var(--silver); }
 .band .state, .cast .run .state { color: var(--gold); }
 .band button { background: transparent; color: #fff; border-color: var(--silver); }
@@ -144,6 +144,6 @@ dt { color: var(--hn-text-2); } dd { margin: 0; }
 @media (max-width: 40rem) {
   .band { grid-template-columns: minmax(0, 1fr); padding: 1rem; }
   .archon { display: none; }  /* 좁은 화면에서는 머리띠의 얼굴로 충분하다 */
-  .band h2 { font-size: 1.25rem; }
+  .band :is(h1, h2) { font-size: 1.25rem; }
 }
 .hn-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }  /* SF 1.0.0과 같은 정의 */

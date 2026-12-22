@@ -38,7 +38,7 @@ class Adapter(Protocol):
 
 class RunnerAdapter:
     def __init__(self, kind: str, unit: str, **sandbox_opts):
-        self.kind, self.unit, self.opts, self.proc = kind, unit, sandbox_opts, None
+        self.kind, self.unit, self.opts, self.proc, self.argv = kind, unit, sandbox_opts, None, None
 
     async def start(self, spec):
         await self._spawn({**spec, "session_id": None})
@@ -48,8 +48,9 @@ class RunnerAdapter:
 
     async def _spawn(self, spec):
         cmd = ["python", "-P", "-m", RUNNERS[self.kind]]  # -P: 작업 폴더의 파일이 러너 모듈을 가리지 못하게
+        self.argv = sandbox.argv(self.unit, cmd, runner=True, **self.opts)
         self.proc = await asyncio.create_subprocess_exec(
-            *sandbox.argv(self.unit, cmd, runner=True, **self.opts),
+            *self.argv,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             limit=8 * 1024 * 1024)
         self._stderr = asyncio.create_task(tail(self.proc.stderr))
@@ -83,7 +84,6 @@ class RunnerAdapter:
                           "reason": reason, "input_hash": input_hash})
 
     async def cancel(self):
-        """이 어댑터가 띄운 프로세스만 종료한다. bwrap --die-with-parent로 샌드박스 내부도 함께 끝난다."""
-        if self.proc and self.proc.returncode is None:
-            self.proc.kill()
-            await self.proc.wait()
+        """이 어댑터가 띄운 샌드박스만, 안쪽 프로세스까지 끝낸다."""
+        if self.proc:
+            await sandbox.end(self.proc, self.argv)

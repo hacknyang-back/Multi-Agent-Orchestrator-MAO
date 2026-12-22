@@ -115,20 +115,20 @@ def main():
     key = f"{step}:{round_}"
     acts = actions(step, round_, start.get("scenario", "demo"), start.get("evidence"))
     for i, act in enumerate(acts):
-        if i < state["done"].get(key, 0):
-            continue  # 이전 실행에서 끝낸 동작은 반복하지 않는다
-        kind = act[0]
+        if i < state["done"].get(key, 0) and act[0] != "done":
+            continue  # 이전 실행에서 끝낸 동작은 반복하지 않는다. 답은 엔진이 받지 못했을 수 있으므로 다시 낸다
+        kind, use = act[0], f"{key}:{i}"
         if kind == "say":
             emit("message", text=act[1])
         elif kind == "read":
             inp = {"file_path": act[1]}
-            emit("tool_request", tool="Read", path=act[1])
+            emit("tool_request", tool_use_id=use, tool="Read", path=act[1])
             verdict, why = policy.decide(step, "Read", inp, rules)
             ok = verdict == "allow" and os.path.exists(os.path.join(policy.WORK, act[1]))
-            emit("tool_result", tool="Read", path=act[1], ok=ok, detail=why)
+            emit("tool_result", tool_use_id=use, tool="Read", path=act[1], ok=ok, detail=why)
         elif kind == "write":
             inp = {"file_path": act[1], "content": act[2]}
-            emit("tool_request", tool="Write", path=act[1])
+            emit("tool_request", tool_use_id=use, tool="Write", path=act[1])
             verdict, why = policy.decide(step, "Write", inp, rules)
             if verdict == "ask":
                 rid = uuid.uuid4().hex
@@ -145,9 +145,9 @@ def main():
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 with open(full, "w") as f:
                     f.write(act[2])
-                emit("tool_result", tool="Write", path=act[1], ok=True)
+                emit("tool_result", tool_use_id=use, tool="Write", path=act[1], ok=True)
             else:
-                emit("tool_result", tool="Write", path=act[1], ok=False, detail=why)
+                emit("tool_result", tool_use_id=use, tool="Write", path=act[1], ok=False, detail=why)
                 emit("message", text=f"거부 사유 수신: {why}")
         elif kind == "raw_ask":
             rid = uuid.uuid4().hex

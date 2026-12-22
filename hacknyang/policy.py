@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import budget, judge
+from .config import BadTargets
 from .ledger import now
 from .runners.policy import matches
 from .workers import PLAN
@@ -296,8 +297,12 @@ class PolicyStore:
 
     def draft(self) -> tuple[str, Document]:
         path = self.cfg.policy_file.resolve()
-        for name in self.cfg.targets():
-            if path.is_relative_to(self.cfg.target(name)["repo"]):
+        try:
+            targets = self.cfg.targets()
+        except BadTargets as e:
+            raise PolicyError(str(e)) from None
+        for name, t in targets.items():  # 덜 적은 칸이 다른 프로젝트를 막지 않게, 저장소 경로가 있으면 그것만 본다
+            if isinstance(t, dict) and isinstance(t.get("repo"), str) and path.is_relative_to(self.cfg.repo_path(t["repo"])):
                 raise PolicyError(f"정책 파일이 대상 저장소 {name} 안에 있습니다. 워커가 바꿀 수 없는 곳에 두세요")
         try:
             text = path.read_text()

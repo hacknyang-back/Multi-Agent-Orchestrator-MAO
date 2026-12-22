@@ -76,7 +76,16 @@ const REASON = {
   login_required: "구독 로그인이 필요합니다. 터미널에서 로그인한 뒤 재개하세요", worker_not_ready: "이 워커를 쓸 준비가 되지 않았습니다",
   provider_refused: "공급자가 요청을 거절했습니다. 까닭을 확인한 뒤 재개하세요", model_unknown: "설정한 모델을 이 버전의 Codex가 모릅니다",
   worktree_missing: "작업 폴더를 찾을 수 없습니다", git_error: "Git 상태가 예상과 달라 멈췄습니다",
+  runner_exit: "에이전트 프로세스가 답을 마치지 못하고 끝났습니다. 재개하면 이어서 진행합니다", sdk_error: "에이전트 연결 프로그램이 오류로 끝났습니다. 재개하면 이어서 진행합니다",
+  session_mismatch: "에이전트가 요청과 다른 세션으로 시작해 멈췄습니다", context_full: "대화가 길어져 에이전트가 더 읽을 수 없습니다. 작업을 나누어 새로 시작하세요",
+  test_timeout: "시험이 제한 시간 안에 끝나지 않았습니다", test_output_limit: "시험 출력이 너무 많아 중단했습니다", test_infra_error: "시험 도구를 실행하지 못했습니다. 코드가 아니라 시험 환경을 확인하세요",
+  probe_name_taken: "재현 시험에 쓸 파일 이름이 저장소에 이미 있습니다", approval_void: "최종 승인 요청이 무효가 되었습니다", approval_mismatch: "승인한 결과물과 확정할 내용이 달라 멈췄습니다",
+  approval_without_test: "이 결과물에 대한 통과한 시험이 없어 승인 요청을 만들지 않았습니다", approval_without_policy: "이 결과물에 대한 정책 검사가 없어 승인 요청을 만들지 않았습니다",
+  approval_without_judgement: "이 결과물에 대한 통합 판정이 없어 승인 요청을 만들지 않았습니다", approval_without_review: "이 결과물에 대한 검토가 없어 승인 요청을 만들지 않았습니다",
+  internal_error: "엔진에서 예상하지 못한 오류가 났습니다. 아래 내용을 확인한 뒤 재개하세요", graph_state_invalid: "진행 기록을 읽을 수 없어 멈췄습니다",
 };
+// 공급자가 붙인 코드(api_error_529, error_max_turns, codex_…)는 다 적어 둘 수 없다. 코드를 함께 보여 준다
+const because = (code, otherwise) => REASON[code] ?? (/^(api_error|error|codex|agent)_/.test(code ?? "") ? `에이전트가 오류로 끝났습니다(${code}). 재개하면 이어서 진행합니다` : otherwise);
 const STEPS = [["design", "설계"], ["implement", "구현"], ["test", "시험"], ["policy", "정책 검사"], ["code_review", "코드 리뷰"],
   ["req_review", "요구사항 검증"], ["judge", "통합 판정"], ["final", "최종 승인"]];
 const STEP = { ...Object.fromEntries(STEPS), plan: "수정 계획", final_approval: "최종 승인" };
@@ -99,9 +108,10 @@ function stateTag(t) {
 }
 
 /** 지휘석: 지금 상황을 한 문장으로. 연결이 끊기면 마지막으로 본 내용임을 함께 밝힌다. */
-function band(title, sub, ...more) {
+/** 제목이 따로 없는 화면(첫 화면, 연결 화면)에서는 이 문장이 h1이다. */
+function band(h, title, sub, ...more) {
   return el("section", { className: "band", "aria-label": "지금 상황" }, el("div", { className: "archon" }), el("div", { className: "say" },
-    el("h2", {}, title), sub ? el("p", {}, sub) : "", more, el("p", { className: "old" }, "연결이 끊겨 마지막으로 확인한 상태를 보여 줍니다.")));
+    el(h, {}, title), sub ? el("p", {}, sub) : "", more, el("p", { className: "old" }, "연결이 끊겨 마지막으로 확인한 상태를 보여 줍니다.")));
 }
 
 /** 읽지 못한 것을 '없음'으로 보이지 않는다. */
@@ -119,11 +129,11 @@ addEventListener("keydown", (e) => { if (e.key === " " && e.target.closest?.("bu
 for (const name of ["pointerup", "pointercancel", "keyup", "blur"]) addEventListener(name, (e) => { if (pressed && (name !== "keyup" || e.key === " ")) release(300); });  // 터치의 click은 손을 뗀 뒤 늦게 온다
 addEventListener("click", () => release(0));
 
-/** 다시 그려도 키보드 위치를 잃지 않는다: 같은 글의 버튼이나 링크로 돌려놓는다. */
+/** 다시 그려도 키보드 위치를 잃지 않는다: 같은 곳으로 가는 링크나 같은 글의 버튼으로 돌려놓는다. */
 function redraw(box, ...nodes) {
   const held = box.contains(document.activeElement) ? document.activeElement : null;
   box.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
-  if (held) (held.isConnected ? held : [...box.querySelectorAll("a, button, summary, pre")].find((x) => x.textContent === held.textContent))?.focus({ preventScroll: true });
+  if (held) (held.isConnected ? held : [...box.querySelectorAll("a, button, summary, pre")].find((x) => held.hash ? x.hash === held.hash : x.textContent === held.textContent))?.focus({ preventScroll: true });
 }
 
 // ── 화면: 연결 ──
@@ -137,7 +147,7 @@ function setLink(text, lost = false) {
 
 function showConnect(message) {
   leave();
-  app.replaceChildren(band("터미널에서 연결하세요", "이 화면은 서버를 켠 사람만 열 수 있습니다."), el("section", { className: "sheet stack" },
+  app.replaceChildren(band("h1", "터미널에서 연결하세요", "이 화면은 서버를 켠 사람만 열 수 있습니다."), el("section", { className: "sheet stack" },
     message && el("p", { className: "warn" }, message),
     el("p", {}, "서버가 켜진 컴퓨터에서 ", el("code", {}, ".venv/bin/hnctl web"), " 을 실행하고, 나온 링크를 이 브라우저에서 여세요. 링크는 60초 동안 한 번만 쓸 수 있습니다.")));
 }
@@ -145,9 +155,35 @@ function showConnect(message) {
 // ── 화면: 첫 화면(결정할 일, 진행 중, 프로젝트) ──
 const ASK = {
   tool: (a) => [`${STEP[a.step]} 에이전트의 파일 쓰기 승인: ${a.subject}`, "승인 필요"], final: () => ["검토가 끝난 결과를 확정할지 결정", "승인 필요"],
-  stopped: (a) => [REASON[a.reason] ?? "작업이 멈췄습니다. 재개하거나 취소하세요", "멈춤"], cost: (a) => [`${STEP[a.step] ?? a.step} 호출의 비용 확인`, "비용 확인"],
+  stopped: (a) => [because(a.reason, "작업이 멈췄습니다. 재개하거나 취소하세요"), "멈춤"], cost: (a) => [`${STEP[a.step] ?? a.step} 호출의 비용 확인`, "비용 확인"],
   remote_planned: () => ["원격 빌드를 보낼지 결정", "승인 필요"], remote_unknown: () => ["원격에 실행이 생겼는지 확인", "확인 필요"],
 };
+/** 한 프로젝트의 지금: [가장 급한 것 하나, 나머지를 푼 한 줄]. 결정할 일은 첫 화면의 목록과 같은 기준으로 센다. */
+function standing(open, states) {
+  const n = (f) => open.filter(f).length, all = Object.values(states).reduce((a, c) => a + c, 0);
+  const now = [["결정할 일", open.reduce((a, t) => a + t.asks.length, 0), "wait"], ["진행 중", n((t) => t.state === "running"), ""], ["순서 대기", n((t) => t.state === "queued"), ""], ["한도 대기", n((t) => t.resume_at), ""]]
+    .filter(([, k]) => k).map(([what, k, look]) => [`${what} ${k}건`, look]);
+  const past = [["확정", states.succeeded], ["실패", states.failed], ["취소", states.cancelled]].filter(([, k]) => k).map(([what, k]) => `${what} ${k}건`);
+  return [el("span", { className: `state ${now[0]?.[1] ?? ""}` }, now[0]?.[0] ?? (all ? "쉬는 중" : "작업 없음")),
+    [...now.slice(1).map(([text]) => text), ...past].join(", ")];
+}
+
+/** 화면이 보이는 동안만 5초마다 다시 읽는다. 떠나거나 가려지면 묻지 않는다.
+    shortcut: 여러 사람이 함께 보게 되면 WebSocket으로 바꾼다 */
+function follow(mine, load) {
+  let told = "";
+  const ok = () => { if (mine === turn) { setLink(""); told = ""; } };
+  const bad = (e) => {
+    if (mine !== turn || e.status === 401) return;
+    setLink(e.code === "offline" ? "서버에 연결할 수 없음" : "새로 읽지 못함", true);
+    if (e.code !== "offline" && e.message !== told) toast(told = e.message);  // 까닭은 달라졌을 때 한 번만 알린다
+  };
+  const tick = () => { if (!document.hidden) load().then(ok, bad); };
+  const timer = setInterval(tick, 5000);
+  document.addEventListener("visibilitychange", tick);
+  stream = { close() { clearInterval(timer); document.removeEventListener("visibilitychange", tick); } };
+}
+
 const taskRow = (t, main, tag, note) => el("li", {}, el("a", { href: `#/t/${t.id}` }, el("span", {}, main), tag, el("span", { className: "soft" }, note)));
 
 async function showTargets() {
@@ -164,10 +200,10 @@ async function showTargets() {
     const line = busy.filter((t) => t.state === "queued").length, going = busy.length - line;  // 순서를 기다리는 작업은 앞 작업의 결정에 막혀 있을 수 있다
     document.title = `${todo.length ? `(${todo.length}) ` : ""}HackNyang MAO`;
     app.replaceChildren(
-      todo.length ? band(`결정할 일이 ${todo.length}건 있습니다`, [going && `다른 작업 ${going}건은 진행 중입니다.`, line && `${line}건은 앞선 작업이 끝나기를 기다립니다.`, rest.length && `${rest.length}건은 구독 한도가 풀리기를 기다립니다.`].filter(Boolean).join(" ") || "아래에서 하나씩 열어 결정하세요.")
-        : busy.length ? band(going ? `작업 ${going}건이 진행 중입니다${line ? `. ${line}건은 순서를 기다립니다` : ""}` : `작업 ${line}건이 순서를 기다립니다`, "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인은 없습니다.")
-        : rest.length ? band(`작업 ${rest.length}건이 구독 한도가 풀리기를 기다립니다`, `${clock(rest.map((t) => t.resume_at).sort()[0])}부터 스스로 이어갑니다. 결정할 일은 없습니다.`)
-          : band("진행 중인 작업이 없습니다", "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인도 없습니다. 프로젝트를 골라 작업을 시작하세요."),
+      todo.length ? band("h1", `결정할 일이 ${todo.length}건 있습니다`, [going && `다른 작업 ${going}건은 진행 중입니다.`, line && `${line}건은 앞선 작업이 끝나기를 기다립니다.`, rest.length && `${rest.length}건은 구독 한도가 풀리기를 기다립니다.`].filter(Boolean).join(" ") || "아래에서 하나씩 열어 결정하세요.")
+        : busy.length ? band("h1", going ? `작업 ${going}건이 진행 중입니다${line ? `. ${line}건은 순서를 기다립니다` : ""}` : `작업 ${line}건이 순서를 기다립니다`, "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인은 없습니다.")
+        : rest.length ? band("h1", `작업 ${rest.length}건이 구독 한도가 풀리기를 기다립니다`, `${clock(rest.map((t) => t.resume_at).sort()[0])}부터 스스로 이어갑니다. 결정할 일은 없습니다.`)
+          : band("h1", "진행 중인 작업이 없습니다", "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인도 없습니다. 프로젝트를 골라 작업을 시작하세요."),
       todo.length ? el("section", { className: "sheet todo" }, el("h2", {}, "결정할 일"), el("ul", { className: "list board" }, todo.map(([t, a]) => {
         const [what, tag] = ASK[a.kind](a);
         return taskRow(t, el("strong", {}, what), el("span", { className: "state wait" }, tag), `${time(a.since)}부터 기다림, ${t.target}: ${t.prompt}`);
@@ -178,21 +214,15 @@ async function showTargets() {
         taskRow(t, t.prompt, stateTag(t), `${t.target}, ${clock(t.resume_at)}에 자동 재개`)))) : "",
       el("section", { className: "sheet" }, el("h2", {}, "프로젝트"),
         targets.length ? el("ul", { className: "list" }, targets.map((t) => {
-          const n = Object.values(t.states).reduce((a, c) => a + c, 0);
-          return el("li", {}, el("a", { href: `#/p/${encodeURIComponent(t.name)}` }, el("strong", {}, t.name), el("span", { className: "state" }, `작업 ${n}건`),
-            el("span", { className: "soft" }, `저장소 ${t.repo}, 보호된 경로 ${t.protected.join(" ") || "없음"}`)));
+          const [tag, more] = standing(b.open.filter((o) => o.target === t.name), t.states);
+          return el("li", {}, el("a", { href: `#/p/${encodeURIComponent(t.name)}` }, el("strong", {}, t.name), tag, more && el("span", { className: "soft" }, more),
+            el("span", { className: t.problem ? "warn" : "soft" }, t.problem ?? `저장소 ${t.repo}, 보호된 경로 ${t.protected.join(" ") || "없음"}`)));
         })) : el("p", {}, "등록된 프로젝트가 없습니다. 서버의 targets.toml에 저장소를 추가하세요.")),
       b.recent.length ? el("section", { className: "sheet" }, el("h2", {}, "최근 끝난 작업"), el("ul", { className: "list board" }, b.recent.map((t) =>
         taskRow(t, t.prompt, stateTag(t), `${t.target}, ${time(t.updated_at)}`)))) : "");
     if (held) document.querySelector(`main a[href="${CSS.escape(held)}"]`)?.focus();
   }
-  await load();
-  if (mine !== turn) return;
-  // shortcut: 첫 화면은 보이는 동안만 5초마다 묻는다. 여러 사람이 함께 보게 되면 WebSocket으로 바꾼다
-  const tick = () => { if (!document.hidden) load().then(() => { if (mine === turn) setLink(""); }, (e) => { if (mine === turn && e.status !== 401) setLink("서버에 연결할 수 없음", true); }); };
-  const timer = setInterval(tick, 5000);
-  document.addEventListener("visibilitychange", tick);
-  stream = { close() { clearInterval(timer); document.removeEventListener("visibilitychange", tick); } };
+  try { await load(); } finally { if (mine === turn) follow(mine, load); }  // 처음에 읽지 못해도 고쳐지면 스스로 돌아온다
 }
 
 // ── 화면: 작업 시작과 목록 ──
@@ -209,10 +239,27 @@ function workerPick(workers) {
 
 async function showTasks(target) {
   const mine = turn;
-  const [{ targets }, tasks, workers] = await Promise.all([
-    api("/targets"), api(`/tasks?target=${encodeURIComponent(target)}`), api("/workers")]);
+  const [{ targets }, workers] = await Promise.all([api("/targets"), api("/workers")]);
   if (mine !== turn) return;
   if (!targets.some((t) => t.name === target)) return showMissing("프로젝트를 찾을 수 없습니다");
+  const list = el("section", { className: "sheet tasks" });
+  let seen = "";
+  /** 목록만 다시 그린다. 쓰던 요청은 건드리지 않는다. 달라진 것이 있을 때만 전체 목록을 받는다. */
+  async function load() {
+    const [{ targets: all }, b] = await Promise.all([api("/targets"), api("/board")]);
+    const states = all.find((t) => t.name === target)?.states ?? {}, open = b.open.filter((t) => t.target === target), now = JSON.stringify([states, open]);
+    if (now === seen) return;
+    const tasks = await api(`/tasks?target=${encodeURIComponent(target)}`), total = Object.values(states).reduce((a, c) => a + c, 0);
+    await pressed;
+    if (mine !== turn) return;
+    seen = now;
+    const [tag, more] = standing(open, states);
+    redraw(list, el("h2", {}, "작업"), total ? el("p", { className: "soft" }, tag, more && ` ${more}`, total > tasks.length && `. 최근 ${tasks.length}건만 보여 줍니다. 전체 ${total}건`) : "",
+      tasks.length ? el("ul", { className: "list" }, tasks.map((t) => el("li", {}, el("a", { href: `#/t/${t.id}` },
+        el("span", {}, clip(t.prompt, 200)), stateTag(t),
+        el("span", { className: "soft" }, `${time(t.created_at)} 시작, ${["running", "waiting_approval"].includes(t.state) && stepName(t.step) ? `${stepName(t.step)} 단계, ` : ""}${WORKER[t.worker] ?? t.worker}, ${t.id}`)))))
+        : el("p", {}, "아직 작업이 없습니다. 위에 첫 요청을 적어 보세요."));
+  }
   // 이 입력 화면 하나에 열쇠 하나. 두 번 눌러도, 응답을 못 받고 다시 보내도 작업은 하나만 생긴다.
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   const text = el("textarea", { id: "task", rows: 3, maxLength: 4000, required: true });
@@ -232,11 +279,10 @@ async function showTasks(target) {
   } },
   el("label", { htmlFor: "task" }, "무엇을 바꿀까요?"), text,
   pick, el("div", { className: "row" }, el("button", { className: "main" }, "작업 시작")));
-  app.replaceChildren(el("h1", {}, target), form, el("section", { className: "sheet" }, el("h2", {}, "작업"),
-    tasks.length ? el("ul", { className: "list" }, tasks.map((t) => el("li", {}, el("a", { href: `#/t/${t.id}` },
-      el("span", {}, clip(t.prompt, 200)), stateTag(t),
-      el("span", { className: "soft" }, `${time(t.created_at)} 시작, ${WORKER[t.worker] ?? t.worker}, ${t.id}`)))))
-      : el("p", {}, "아직 작업이 없습니다. 위에 첫 요청을 적어 보세요.")), rules);
+  await load();
+  if (mine !== turn) return;
+  app.replaceChildren(el("h1", {}, target), form, list, rules);
+  follow(mine, load);
 }
 
 // ── 정책: 유효 규칙, 예외, 예상 판정 ──
@@ -280,7 +326,7 @@ function rowOf(t, step) {
   return old ? [null, s] : [s, null];
 }
 
-const took = (s) => { const n = (new Date(s.ended_at) - new Date(s.started_at)) / 1000; return n < 1 ? "1초 미만" : span(n); };
+const took = (s) => { const n = (new Date(s.ended_at) - new Date(s.started_at)) / 1000 - (s.wait_s ?? 0); return n < 1 ? "1초 미만" : span(n); };
 /** [모양, 한 낱말, 설명] */
 function resultOf(step, s, t) {
   const r = s.result;
@@ -331,9 +377,9 @@ function brief(t, cast) {
     : ["결과를 확정할지 결정하세요", cast.find((c) => c.step === "judge").kind === "hand" ? "풀리지 않은 검토 의견이 있어 사람의 판단이 필요합니다." : "시험, 정책 검사, 두 검토를 통과했습니다."];
   if (t.state === "queued") return ["앞선 작업이 끝나기를 기다립니다", "차례가 오면 바로 시작합니다. 앞선 작업이 결정을 기다리고 있으면 첫 화면의 '결정할 일'에 나옵니다."];
   if (t.resume_at) return ["구독 한도가 풀리기를 기다립니다", `${clock(t.resume_at)}에 하던 곳부터 스스로 이어갑니다. ${free}`];
-  if (t.state === "stopped") return ["작업이 멈췄습니다", REASON[t.reason === "cost_unknown" && !t.budget?.unknown.length ? "cost_settled" : t.reason] ?? "재개하거나 취소하세요"];
+  if (t.state === "stopped") return ["작업이 멈췄습니다", because(t.reason === "cost_unknown" && !t.budget?.unknown.length ? "cost_settled" : t.reason, "재개하거나 취소하세요")];
   if (t.state === "succeeded") return t.side_effects.some((s) => s.key === "commit" && s.status === "done") ? ["결과를 확정했습니다", "로컬 커밋과 태그를 만들었습니다."] : ["작업을 마쳤습니다", ""];
-  if (t.state === "cancelled" || t.state === "failed") return [t.state === "failed" ? "작업이 실패로 끝났습니다" : "작업을 끝냈습니다", REASON[t.reason] ?? ""];
+  if (t.state === "cancelled" || t.state === "failed") return [t.state === "failed" ? "작업이 실패로 끝났습니다" : "작업을 끝냈습니다", because(t.reason, "")];
   if (now.length > 1) return ["두 검토 에이전트가 동시에 결과를 확인하고 있습니다", free];
   if (!now.length) return ["다음 단계를 준비하고 있습니다", free];
   return [now[0].who === "agent" ? `${now[0].name} 에이전트가 일하고 있습니다` : `${now[0].name} 단계를 진행하고 있습니다`, free];
@@ -365,13 +411,13 @@ function judgeView(j) {
 
 // ── 검증 상태: 확정한 결과물이 지금도 검증한 그대로인지 ──
 const TRUST = { pass: ["통과", "good"], fail: ["실패", "bad"], unverified: ["미검증", "wait"], changed: ["평가 후 변경", "bad"] };
-function trustView(e, verify) {
+function trustView(e, t, verify) {
   return el("section", { className: "sheet" }, el("h2", {}, "검증 상태"),
     el("p", {}, el("span", { className: `state ${e.ready ? "good" : "wait"}` }, e.ready ? "릴리스 준비 완료" : "릴리스 준비 안 됨"), e.ready ? "" : ` ${e.note.split(": ").slice(1).join(": ")}`),
     e.verified_by ? el("p", {}, "지금 내용은 ", el("a", { href: `#/t/${e.verified_by}` }, `작업 ${e.verified_by}`), "에서 새로 검증했습니다.") : "",
     el("ul", { className: "rules" }, e.items.map((i) => el("li", {}, el("strong", {}, i.title), el("span", { className: `state ${TRUST[i.status][1]}` }, TRUST[i.status][0]),
       el("span", { className: "soft" }, i.note, typeof i.original === "boolean" ? `. 원문 해시 ${i.original ? "일치" : "다름"}, 내용 검증 ${i.content ? "통과" : "실패"}` : "", i.required ? "" : ". 필수 아님")))),
-    e.items.some((i) => i.status === "changed") ? el("button", { type: "button", className: "main", onclick: verify }, "지금 내용으로 다시 검증") : "");
+    e.items.some((i) => i.status === "changed") ? [el("p", {}, `다시 검증하면 시험부터 새로 돌리고, 검토는 ${t.worker_title}에 맡깁니다.`), el("button", { type: "button", className: "main", onclick: verify }, "지금 내용으로 다시 검증")] : "");
 }
 
 // ── 원격 빌드: 계획을 보여 주고, 승인해야 한 번 보낸다 ──
@@ -452,12 +498,18 @@ const KIND = {
   judge_result: "통합 판정", plan: "수정 계획", step_reused: "결과 재사용", reconciled: "이어가기 대조", late_result: "늦은 결과",
   remote_planned: "원격 계획", remote_state: "원격 상태", remote_update: "원격 진행", remote_lost: "응답 유실", remote_unreachable: "원격 연결 끊김",
   usage_limit: "한도 도달", worker_switched: "워커 전환", budget_alert: "예산 경보", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
+  retry: "다시 시도", approval_reused: "앞선 답 재사용", cleanup_failed: "정리 실패",
+};
+const VOID = {
+  paused: "작업을 멈춰 무효", cancelled: "작업을 취소해 무효", server_restart: "서버가 다시 시작되어 무효", callback_lost: "묻던 실행이 끊겨 무효", superseded: "새 요청으로 바뀜",
+  policy_changed: "정책이 바뀌어 무효", policy_changed_before_use: "정책이 바뀌어 무효",
 };
 const tokens = (k) => `토큰 입력 ${(k.input_tokens ?? 0).toLocaleString()}, 출력 ${(k.output_tokens ?? 0).toLocaleString()}`;
+const usedBy = (r) => `호출 ${r.calls}회, ${r.tokens_unknown === r.calls ? "토큰 미확인" : `${tokens(r.tokens)}${r.tokens_unknown ? ` + 미확인 ${r.tokens_unknown}회분` : ""}`}`;
 function describe(e) {
   const d = e.data;
   switch (e.kind) {
-    case "state": return d.resume_at ? `한도 대기: ${clock(d.resume_at)}에 자동 재개` : `${STATE[d.to]?.[0] ?? d.to}${d.reason && REASON[d.reason] ? `: ${REASON[d.reason]}` : ""}`;
+    case "state": return d.resume_at ? `한도 대기: ${clock(d.resume_at)}에 자동 재개` : `${STATE[d.to]?.[0] ?? d.to}${because(d.reason, "") ? `: ${because(d.reason)}` : ""}`;
     case "step_done": return "완료";
     case "completed": return e.step.endsWith("_review") ? "검토 답변을 받았습니다" : d.result;
     case "step_started": return d.round ? `${d.round}번째 재작업` : "시작";
@@ -480,7 +532,8 @@ function describe(e) {
     case "usage": return d.source === "plan" ? `구독 사용${d.tokens ? ` (${tokens(d.tokens)})` : d.note ? `. ${d.note}` : ""}` : `${usd(d.cost_usd, d.cost_usd === null)} (${SOURCE[d.source] ?? d.source})`;
     case "test_result": return d.passed ? "통과" : `실패(종료 코드 ${d.exit_code})`;
     case "approval_auto_denied": case "approval_auto_allowed": return `${d.path}: ${d.reason}${d.rule ? ` (규칙 ${d.rule})` : ""}`;
-    case "approval_void": return (d.reason ?? "").startsWith("policy_changed") ? "정책이 바뀌어 무효" : d.reason;
+    case "approval_reused": return `${d.path}: ${d.decision === "allow" ? "승인" : "거부"}`;
+    case "approval_void": return VOID[d.reason] ?? because(d.reason, d.reason);
     case "policy_pinned": return `${d.from && d.from !== d.version ? `${d.from} → ` : ""}${d.version}${d.voided.length ? `, 이전 승인 ${d.voided.length}건 무효` : ""}`;
     case "policy_result": return d.passed ? "통과" : `위반 ${d.violation_count}건`;
     case "review_result": return `${VERDICT[d.verdict]}${d.summary ? `: ${d.summary}` : ""}`;
@@ -516,7 +569,7 @@ async function showTask(id) {
     redraw(head,
       el("p", { className: "soft" }, el("a", { href: `#/p/${encodeURIComponent(t.target)}` }, t.target), ` 작업 ${t.id}, ${t.worker_title}${t.mode === "stub" ? ", 시험용 대역" : ""}${t.policy_version ? `, 정책 ${t.policy_version}` : ""}`, t.verify_of ? [", ", el("a", { href: `#/t/${t.verify_of}` }, `작업 ${t.verify_of}`), "의 재검증"] : ""),
       el("h1", {}, title), title !== t.prompt.trim() ? full : "");
-    redraw(desk, band(b[0], b[1],
+    redraw(desk, band("h2", b[0], b[1],
       el("div", { className: "track", role: "img", "aria-label": `${count.length}단계 중 ${past}단계 끝남` }, count.map((c) => el("i", { className: c.kind }))),
       el("p", { className: "soft" }, stateTag(t), ` ${count.length}단계 중 ${past}단계 끝남${t.metrics.reworks ? `, 재작업 ${t.metrics.reworks}회` : ""}${u.calls ? `, ${free ? "" : "비용 "}${usd(u.cost_usd, u.cost_unknown)} (${u.sources.map((s) => SOURCE[s] ?? s).join(", ")})` : ""}`),
       active || t.state === "stopped" ? el("div", { className: "row" },
@@ -563,11 +616,12 @@ async function showTask(id) {
       test ? el("section", { className: "sheet" }, el("h2", {}, `시험 ${test.result.passed ? "통과" : "실패"}${ago(test)}`), el("pre", { tabIndex: 0, "aria-label": "시험 출력" }, test.result.output.trim())) : "",
       diffBox);
     cost.replaceChildren(
-      el("section", { className: "sheet" }, el("h2", {}, "비용"), u.calls ? el("dl", {},
+      el("section", { className: "sheet" }, el("h2", {}, "사용량과 비용"), u.calls ? el("dl", {},
         el("dt", {}, "합계"), el("dd", {}, usd(u.cost_usd, u.cost_unknown)),
         el("dt", {}, "출처"), el("dd", {}, u.sources.map((s) => SOURCE[s] ?? s).join(", ")),
-        u.sources.includes("plan") ? [el("dt", {}, "사용량"), el("dd", {}, tokens(u.tokens))] : [],
-        u.cost_usd === null && !u.cost_unknown ? [] : Object.entries(u.by_step).flatMap(([step, r]) => [el("dt", {}, STEP[step] ?? step), el("dd", {}, usd(r.cost_usd, r.cost_unknown))])) : el("p", { className: "soft" }, "아직 호출이 없습니다."),
+        el("dt", {}, "사용량"), el("dd", {}, usedBy(u)),
+        Object.entries(u.by_step).flatMap(([step, r]) => [el("dt", {}, STEP[step] ?? step), el("dd", {}, `${span(m.role_s[step] ?? 0)}, ${usedBy(r)}${u.cost_usd === null && !u.cost_unknown ? "" : `, ${usd(r.cost_usd, r.cost_unknown)}`}`)]),
+        Object.keys(u.by_worker).length > 1 ? Object.entries(u.by_worker).flatMap(([w, r]) => [el("dt", {}, WORKER[w] ?? w), el("dd", {}, usedBy(r))]) : []) : el("p", { className: "soft" }, "아직 호출이 없습니다."),
         (b?.scopes ?? []).map((s) => el("p", { className: s.alert ? "warn" : "soft" }, `${s.scope} 예산 ${s.limit_usd} USD 중 ${s.spent_usd.toFixed(4)} USD 사용${s.reserved_usd ? `, ${s.reserved_usd.toFixed(2)} USD 예약` : ""}`)),
         (b?.unknown ?? []).map((c) => el("p", { className: "warn" }, `${STEP[c.step] ?? c.step} 호출의 비용을 받지 못했습니다. 사용액을 확인한 뒤 터미널에서 적으세요: `, el("code", {}, `hnctl settle ${c.id} --usd 금액`)))),
       el("section", { className: "sheet" }, el("h2", {}, "시간"), el("dl", {}, el("dt", {}, "경과"), el("dd", {}, span(m.elapsed_s)),
@@ -603,7 +657,11 @@ async function showTask(id) {
     try {
       const e = await api(`/tasks/${id}/evidence`);
       await pressed;
-      trustBox.replaceChildren(trustView(e, () => once(trustBox, async () => { location.hash = `#/t/${(await api(`/tasks/${id}/verify`, { method: "POST" })).id}`; })));
+      trustBox.replaceChildren(trustView(e, t, () => once(trustBox, async () => {
+        const live = t.billing === "api";
+        if (live && !confirm("유료 Claude API로 다시 검토합니다. 비용이 발생합니다. 검증할까요?")) return;
+        location.hash = `#/t/${(await api(`/tasks/${id}/verify`, { method: "POST", body: { live } })).id}`;
+      })));
     } catch (e) { trustBox.replaceChildren(unread("검증 상태", e, refreshTrust)); }
     refreshRemote();  // 위의 내용이 자리를 잡은 뒤에. 버튼이 밀려나 다른 것을 누르지 않게
   }

@@ -80,6 +80,8 @@ def decide(test: dict, pol: dict | None, reviews: dict | None, findings: list, o
     if any(r["verdict"] == "unknown" for r in reviews.values()):
         return ask("받지 못한 검토가 있습니다. 동의로 보지 않습니다")
     if not open_:
+        if loud := [f for f in findings if SEVERITY[f["severity"]] >= SEVERITY[opts["review_severity"]]]:  # 판정과 지적이 어긋난다
+            return ask(f"통과라고 답한 검토에 고쳐야 할 수준의 지적이 {len(loud)}건 있습니다")
         return ask("요청한 재작업에서 바뀐 것이 없습니다") if stuck else out("approve", "review", "시험, 정책 검사, 두 검토를 통과했습니다")
     if disputed(reviews):
         if opts["on_conflict"] == "probe":

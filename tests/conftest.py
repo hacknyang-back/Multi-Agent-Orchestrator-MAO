@@ -1,5 +1,6 @@
 """시험 공통 도구. 실제 서버 프로세스를 임시 데이터·임시 연습 저장소로 띄운다(유료 호출 0회, HN_LIVE=0)."""
 import os
+import random
 import shutil
 import signal
 import socket
@@ -30,9 +31,15 @@ def pytest_collection_modifyitems(config, items):
 
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """조각마다 다른 범위에서 고른다. 운영체제가 골라 준 번호는 놓는 순간 다른 조각이 가져갈 수 있다."""
+    first = 20000 + 1000 * int(os.environ.get("HN_SHARD", "0/1").split("/")[0])
+    for port in random.sample(range(first, first + 1000), 1000):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
 
 
 class Server:
@@ -57,10 +64,10 @@ class Server:
     def start(self, **env):
         self.proc = subprocess.Popen([sys.executable, "-m", "hacknyang.api"], cwd=ROOT, env={**self.env, **env})
         for _ in range(400):  # 여러 조각이 함께 돌면 시작이 느릴 수 있다
-            try:
-                httpx.get(f"http://127.0.0.1:{self.port}/tasks/x", timeout=1)
+            try:  # httpx로 두드리면 매번 TLS 인증서 목록을 새로 읽느라 서버보다 CPU를 더 쓴다
+                socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
                 break
-            except httpx.TransportError:
+            except OSError:
                 assert self.proc.poll() is None, "서버가 시작 중 종료됨"
                 time.sleep(0.1)
         owner = subprocess.run(["ss", "-ltnpH", f"sport = :{self.port}"], capture_output=True, text=True).stdout

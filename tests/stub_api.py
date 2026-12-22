@@ -68,12 +68,52 @@ def codex_limit(**headers):
     return 429, headers, {"error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit", "type": "rate_limit_error"}}
 
 
+# ── 공급자의 장애. 처리기를 받아 응답을 망가뜨린다 ──
+def _raw(h, body: bytes, claim: int):
+    h.send_response(200)
+    h.send_header("Content-Type", "text/event-stream")
+    h.send_header("Content-Length", str(claim))
+    h.end_headers()
+    h.wfile.write(body)
+    h.close_connection = True
+
+
+def drop(h):
+    """답하지 않고 끊는다."""
+    h.close_connection = True
+
+
+def cut(h):
+    """답을 보내다 만다."""
+    _raw(h, b'event: message_start\ndata: {"type": "message_start", "mess', 5000)
+
+
+def garbage(h):
+    """형식이 아닌 본문을 정상이라고 보낸다."""
+    body = b"<html>gateway</html>\n\n"
+    _raw(h, body, len(body))
+
+
+def empty(h):
+    """정상이라면서 아무것도 보내지 않는다."""
+    _raw(h, b"", 0)
+
+
+def silent(h):
+    """연결은 받고 답하지 않는다."""
+    time.sleep(600)
+
+
+overloaded = (529, {}, {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
+broken = (500, {}, {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}})
+
+
 class StubAPI:
     def __init__(self):
         stub = self
         self.requests = []  # (경로, 헤더, 본문)
         self.hang_reviews = 0  # 응답하지 않을 리뷰 호출 수
-        self.faults = []  # 다음 요청에 차례로 돌려줄 (상태, 헤더, 본문). None이면 정상 응답
+        self.faults = []  # 다음 요청에 차례로 돌려줄 (상태, 헤더, 본문) 또는 아래의 장애 함수. None이면 정상 응답
         self.extra = {}  # 정상 응답에 덧붙일 헤더
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -90,7 +130,7 @@ class StubAPI:
                     time.sleep(30)
                     return
                 if "count_tokens" not in self.path and stub.faults and (fault := stub.faults.pop(0)):
-                    return self.send_json(fault[2], fault[0], fault[1])
+                    return fault(self) if callable(fault) else self.send_json(fault[2], fault[0], fault[1])
                 if self.path == "/v1/responses":
                     return self.codex_reply(body)
                 if "count_tokens" in self.path:
