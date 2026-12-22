@@ -1,6 +1,6 @@
 # NEXT — 이어서 할 일
 
-현재: **v0.1.1-alpha 후보**(아직 병합하거나 릴리스하지 않음). 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
+현재: **v0.1.1-alpha.** 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
 배경: [개발 기록](docs/HISTORY.md) · [검증](docs/VERIFICATION.md) · [아키텍처](docs/ARCHITECTURE.md)
 
 ## 1. 실제 계정 연동 확인 (최우선, 계정 주인이 함께)

@@ -136,7 +136,7 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 검증과 한계
 
-| 시험 | 결과 (v0.1.1-alpha 후보) |
+| 시험 | 결과 (v0.1.1-alpha) |
 |---|---|
 | 자동 시험, SQLite | 414개 통과, 실패 0 |
 | 자동 시험, PostgreSQL | 397개 통과, 17개 건너뜀(SQLite에서 시작해야 하는 이관·원장 시험) |

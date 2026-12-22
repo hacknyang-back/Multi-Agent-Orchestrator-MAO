@@ -132,7 +132,7 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.1.1-alpha candidate) |
+| Suite | Result (v0.1.1-alpha) |
 |---|---|
 | Automated tests, SQLite | 414 passed, 0 failed |
 | Automated tests, PostgreSQL | 397 passed, 17 skipped (migration and ledger tests that must start on SQLite) |
