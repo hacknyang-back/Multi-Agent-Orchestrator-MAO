@@ -143,7 +143,7 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 | Suite | Result (v0.2.0) |
 |---|---|
-| Automated tests, SQLite | 425 of 427 passed. 2 (sandbox memory and process limits) could not be checked because the cloud machine used does not support them; they passed on a VM for v0.1.1-alpha |
+| Automated tests, SQLite | All 427 passed, 0 failed, 0 skipped (Ubuntu 22.04) |
 | Automated tests, PostgreSQL | Only the 165 tests touched by this change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
 | External AI calls · real account sign-ins | **0** |
 
