@@ -5,6 +5,7 @@ CLI는 토큰 헤더, 브라우저는 짧은 세션 쿠키 + 출처 확인(webau
 """
 import asyncio
 import json
+import mimetypes
 import secrets
 import sys
 from contextlib import asynccontextmanager, contextmanager
@@ -30,6 +31,10 @@ from .remote import NotReady, Remote
 from .sandbox import SandboxUnavailable
 from .webauth import COOKIE, SESSION_TTL, WebAuth, sign
 from .workers import WORKERS, worker_of
+
+# Python 3.12에는 이 둘의 형식이 없어 운영체제의 목록을 따라간다. Ubuntu 22.04의 목록에는 webp가 없다. 어디서나 같게 직접 정한다
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
