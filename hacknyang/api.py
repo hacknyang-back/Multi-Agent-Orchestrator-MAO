@@ -21,6 +21,7 @@ from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from . import audit, workflow
 from .config import BadTargets, Config
+from .feed import Feed, order
 from .gitops import GitError
 from .ledger import TERMINAL, Conflict, Ledger
 from .manager import LiveNotReady, Manager, Stale
@@ -31,7 +32,10 @@ from .webauth import COOKIE, SESSION_TTL, WebAuth, sign
 from .workers import WORKERS, worker_of
 
 WEB = Path(__file__).parent / "web"
-ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png"}
+ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
+          # 고양이 사무실. 그 화면을 열 때만 내려받는다
+          **{name: f"office/{name}" for name in ("office.js", "office-story.js", "office-paint.js", "office-parts.js", "office.css",
+                                                 "office-1400.webp", "office-2336.webp", "office-cats.webp", "office-jua.woff2")}}
 
 
 class Body(BaseModel):
@@ -142,7 +146,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         r.headers.update({
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-                                       "connect-src 'self'; base-uri 'none'; "
+                                       "connect-src 'self'; font-src 'self'; base-uri 'none'; "
                                        "form-action 'none'; frame-ancestors 'none'"})
         return r
 
@@ -241,7 +245,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         except (PolicyError, KeyError):
             now_hash = None
         w, aps = worker_of(t), led.all("SELECT kind, step, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
-        return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id),
+        return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id), "order": order(led, t),
                 "last_seq": led.one("SELECT COALESCE(MAX(seq),0) FROM events WHERE task_id=?", task_id)[0],
                 "pending_approvals": approvals_of(led, task_id, True), "usage": led.usage(task_id),
                 "metrics": audit.metrics(led, task_id), "budget": app.state.mgr.budget_view(t),
@@ -377,45 +381,71 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def rework(request_id: str, body: ReworkBody):
         return call(app.state.mgr.decide, request_id, False, body.reason, True)
 
-    @app.websocket("/tasks/{task_id}/events")
-    async def stream(ws: WebSocket, task_id: str, after_seq: int = 0):
-        led = app.state.led
+    # ── 실시간 ──
+    async def subscribe(ws: WebSocket, known: bool, send):
+        """인증을 확인하고 send(gone)가 끝나거나 세션이 끝날 때까지 보낸다. 연결이 아직 살아 있으면 True."""
         left = None  # 토큰 연결은 기한이 없고, 브라우저 연결은 세션이 끝날 때 함께 끊는다
         allowed = ws.headers.get("host") in web.hosts
         if allowed and not bearer(ws.headers.get("authorization")):
             left = web.session_left(ws.cookies.get(COOKIE))
             allowed = left > 0 and ws.headers.get("origin") == web.origin
-        if not allowed or led.task(task_id) is None:
-            return await ws.close(code=1008)  # 수락 전 종료 → 핸드셰이크가 403으로 거부된다
+        if not allowed or not known:
+            await ws.close(code=1008)  # 수락 전 종료 → 핸드셰이크가 403으로 거부된다
+            return False
         await ws.accept()
         # 클라이언트는 아무것도 보내지 않는다. 무엇이든 오면(끊김 포함) 구독을 끝내 좀비 연결을 남기지 않는다.
         gone = asyncio.create_task(ws.receive())
         try:
-            await asyncio.wait_for(pump(ws, led, task_id, after_seq, gone), left)
+            await asyncio.wait_for(send(gone), left)
         except (TimeoutError, WebSocketDisconnect, RuntimeError):
-            pass  # 세션 만료 또는 보내는 도중 끊김. 다시 연결하면 after_seq부터 이어진다
+            pass  # 세션 만료 또는 보내는 도중 끊김. 다시 연결하면 이어진다
         finally:
             gone.cancel()
-        if ws.application_state == WebSocketState.CONNECTED and ws.client_state == WebSocketState.CONNECTED:
+        return ws.application_state == WebSocketState.CONNECTED and ws.client_state == WebSocketState.CONNECTED
+
+    async def woken(changed, gone) -> bool:
+        """원장이 바뀌면 True, 상대가 끊으면 False."""
+        waiting = asyncio.create_task(changed.wait())
+        try:
+            await asyncio.wait({waiting, gone}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            waiting.cancel()
+        return not gone.done()
+
+    @app.websocket("/tasks/{task_id}/events")
+    async def stream(ws: WebSocket, task_id: str, after_seq: int = 0):
+        led = app.state.led
+
+        async def send(gone):
+            seq = after_seq
+            while True:
+                changed = led.changed  # 조회 전에 잡아 두어야 조회와 대기 사이의 이벤트를 놓치지 않는다
+                rows = led.events_after(task_id, seq)
+                for row in rows:
+                    await ws.send_json(row)
+                    seq = row["seq"]
+                if not rows and (led.task(task_id)["state"] in TERMINAL or not await woken(changed, gone)):
+                    return
+
+        if await subscribe(ws, led.task(task_id) is not None, send):
             await ws.close(code=1000 if led.task(task_id)["state"] in TERMINAL else 4401)
 
-    async def pump(ws, led, task_id, seq, gone):
-        while True:
-            changed = led.changed  # 조회 전에 잡아 두어야 조회와 대기 사이의 이벤트를 놓치지 않는다
-            rows = led.events_after(task_id, seq)
-            for row in rows:
-                await ws.send_json(row)
-                seq = row["seq"]
-            if not rows:
-                if led.task(task_id)["state"] in TERMINAL:
+    @app.websocket("/events")
+    async def office(ws: WebSocket):
+        """모든 작업의 소식(feed.py). 이어받기 위치가 없다: 다시 이으면 지금 모습부터 새로 보낸다."""
+        feed = Feed(app.state.led)
+
+        async def send(gone):
+            while True:
+                changed = app.state.led.changed
+                if news := feed.read():
+                    await ws.send_json(news)
+                if not await woken(changed, gone):
                     return
-                waiting = asyncio.create_task(changed.wait())
-                try:
-                    await asyncio.wait({waiting, gone}, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    waiting.cancel()
-                if gone.done():
-                    return
+                await asyncio.sleep(0.1)  # 몰려 오는 기록은 모아서 한 번에 읽는다
+
+        if await subscribe(ws, True, send):
+            await ws.close(code=4401)
 
     return app
 

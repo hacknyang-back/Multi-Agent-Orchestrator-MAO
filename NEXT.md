@@ -1,7 +1,33 @@
 # NEXT — 이어서 할 일
 
-현재: **v0.1.1-alpha.** 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
+현재: **v0.2.0.** 고양이 사무실이 실제 원장의 기록으로 움직인다. 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
 배경: [개발 기록](docs/HISTORY.md) · [검증](docs/VERIFICATION.md) · [아키텍처](docs/ARCHITECTURE.md)
+
+## 0. 다른 컴퓨터에서 이어받기
+
+```bash
+git clone https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO.git   # 이미 있으면 git switch main && git pull
+cd Multi-Agent-Orchestrator-MAO
+./bootstrap.sh --extra postgres
+./check.sh                                                  # 전체 시험. 느린 컴퓨터는 HN_SHARDS=3
+.venv/bin/python -m hacknyang.demo_target ~/hn-poc-target   # 연습용 저장소
+.venv/bin/python -m hacknyang.api                           # 다른 터미널에서 .venv/bin/hnctl web, 위쪽 '사무실'
+```
+
+개발은 `main`에서 가지를 내어 한다. 이 버전의 작업은 모두 `main`에 있고, 따로 남겨 둔 가지는 없다.
+
+사무실을 고칠 때:
+
+| 하려는 일 | 고칠 곳 (`hacknyang/`) |
+|---|---|
+| 냥이의 이름, 맡는 일, 배정 | `web/office/office-story.js`의 `CATS`, `HOME`, `BUILDERS` |
+| 새 이벤트를 장면으로 | `office-story.js`의 `FOLD`와 `feed.py`의 `FIELDS`. 작업 화면의 `web/app.js` `KIND`에도 이름을 단다 |
+| 움직임의 모양과 빠르기 | `office-paint.js`, 장면 사이의 시간은 `office-story.js`의 `hold` |
+| 화면의 배치 | `office.js`, `office.css`. 모든 규칙을 `.office-page` 안에 둔다 |
+
+- **그림은 확정본이다. 냥이를 다시 그리거나 고치지 않는다.** 배치는 이름표를 켜면 보인다. SAC 냥이는 아직 그림이 없어 사무실에 없다.
+- 글꼴 주아는 쓰는 글자만 담았다(`office-jua.woff2`, 608자). 그림 위의 말풍선이나 제목에 새 글자를 쓰면 그 글자만 다른 글꼴로 나온다. 그때는 원본(Google Fonts의 Jua)에서 `pyftsubset --flavor=woff2`로 글자를 더해 다시 만든다.
+- 시험은 `tests/test_office.py`. `HN_SHOT_DIR=<폴더>`를 주면 장면을 찍어 둔다.
 
 ## 1. 실제 계정 연동 확인 (최우선, 계정 주인이 함께)
 
@@ -26,19 +52,30 @@
 ## 살펴볼 것
 
 - [ ] `test_board_lists_what_needs_a_person`의 간헐 실패(취소 응답 30초 초과)는 샌드박스가 뜨는 도중의 취소가 멈추던 결함과 증상이 같다. 그 결함은 고쳤다([검증](docs/VERIFICATION.md#안정화에서-재현한-결함)). 그때의 기록이 없어 같은 원인이라고 확정하지는 못했다. 다시 나오면 서버의 asyncio 태스크부터 확인한다.
+- [ ] 같은 프로젝트에 작업이 쌓여 있으면, 최종 승인을 받은 작업의 커밋이 다음 작업의 차례 뒤로 밀릴 수 있다(다음 작업이 승인을 기다리는 동안 `queued`로 남는다). 결과는 맞지만 기다리게 된다. 확정할 작업을 먼저 보낼지 정한다.
 - [ ] 검토가 정해진 말(high·medium·low) 밖의 낯선 심각도(`P0` 등)를 쓰면 `low`로 본다. 실제 모델이 어떤 말을 쓰는지 보고 정한다.
 - [ ] `failed`로 끝난 작업의 작업 폴더(`data/worktrees/<작업>`)는 살펴볼 수 있게 남기지만, 지우는 명령이 없다. 보존 기간이나 정리 명령을 정한다.
 
 ## 2. 로드맵
 
-| 순서 | 내용 |
-|---|---|
-| 0.1.x | 실기에서 찾은 문제 수정, 중계 허용 목록과 한도 신호 보정 |
-| 0.2 | 실제 작업에 쓸 저장소 등록 절차 다듬기, 역할별 워커 지정(예: 설계와 검토를 다른 구독에), 사용자 피드백 반영 |
-| 0.3 | 로컬 LLM 워커 |
-| 이후 | 실제 원격 Windows 빌드, 목표를 여러 작업으로 나눠 배정, 서명·배포는 별도 결정 |
+| 순서 | 내용 | 상태 |
+|---|---|---|
+| 0.1.0 | 8단계 흐름, 구독 워커, 승인, 복구 | 끝 (2026-12-21) |
+| 0.1.1 | 멈춤·취소·복구 안정화, 여러 프로젝트 | 끝 (2026-12-23) |
+| 0.2.0 | 엔진 기록 보강, 고양이 사무실 | 끝 (2026-12-23) |
+| 0.2.x | 실기에서 찾은 문제 수정, 중계 허용 목록과 한도 신호 보정 | 위의 1번 뒤 |
+| 0.3 | **Windows에서 아이콘으로 열기.** 따로 이식하지 않고 같은 리눅스판을 WSL2 안에서 돌린다. 코드는 하나만 유지한다 | 다음 개발 |
+| 0.4 | 저장소 등록 절차 다듬기, 역할별 워커 지정(예: 설계와 검토를 다른 구독에) | |
+| 0.5 | 로컬 LLM 워커 | |
+| 이후 | 실제 원격 Windows 빌드, 목표를 여러 작업으로 나눠 배정, 서명·배포는 별도 결정 | |
 
-### 0.2를 위해 준비된 것과 정할 것
+### 0.3을 시작할 때 먼저 확인할 것
+
+- [ ] WSL2의 Ubuntu에서 `bwrap`과 `systemd-run --user`가 그대로 도는가(`/etc/wsl.conf`의 `systemd=true`, cgroup v2의 메모리와 프로세스 수 상한). `./check.sh`의 격리 시험이 판정한다
+- [ ] Windows 브라우저가 WSL2의 `hn-….localhost`에 닿는가(일회용 링크의 출처 검사 포함)
+- [ ] 아이콘이 할 일: 서버가 꺼져 있으면 켜고, `hnctl web`의 링크를 브라우저로 연다. 창을 닫아도 진행 중인 작업은 계속된다
+
+### 0.4를 위해 준비된 것과 정할 것
 
 | 항목 | 지금 있는 것 | 손댈 곳 | 먼저 정할 것 |
 |---|---|---|---|

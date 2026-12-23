@@ -62,6 +62,11 @@ def metrics(led, task_id) -> dict:
             "attempts": led.attempt(task_id), "interventions": interventions, "interventions_total": sum(interventions.values())}
 
 
+def title(prompt) -> str:
+    """요청의 첫 줄. 목록과 사무실에서 작업의 이름으로 쓴다."""
+    return prompt.strip().split("\n")[0][:200]
+
+
 def board(led) -> dict:
     """모든 프로젝트에서 지금 사람이 볼 것. 결정할 일(asks)은 네 가지만 센다: 승인 요청, 멈춘 작업, 비용 미확인, 원격 빌드 승인·미확인.
 
@@ -84,7 +89,7 @@ def board(led) -> dict:
     for t in rows:  # 비용 때문에 멈춘 작업은 비용 확인 하나로 센다
         if t["state"] == "stopped" and not t["resume_at"] and not (t["reason"] == "cost_unknown" and any(a["kind"] == "cost" for a in asks.get(t["id"], []))):
             add(t["id"], "stopped", t["updated_at"], reason="cost_settled" if t["reason"] == "cost_unknown" else t["reason"])
-    view = lambda t: {**dict(t), "live": bool(t["live"]), "prompt": t["prompt"].strip().split("\n")[0][:200], "asks": asks.get(t["id"], [])}  # noqa: E731
+    view = lambda t: {**dict(t), "live": bool(t["live"]), "prompt": title(t["prompt"]), "asks": asks.get(t["id"], [])}  # noqa: E731
     return {"open": [view(t) for t in rows], "recent": [view(t) for t in done]}
 
 

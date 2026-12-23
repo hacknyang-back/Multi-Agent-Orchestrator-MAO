@@ -265,8 +265,9 @@ class Manager:
             raise sandbox.SandboxUnavailable(self.sandbox_error)  # 격리 불가 시 호스트에서 대신 실행하지 않는다
         self.require(w, live)
         self.policies.effective(target)  # 정책이 없거나 잘못되었으면 작업을 만들지 않는다
-        self._forget_limit(w.key, only_unknown=True)
-        return self._create(target, prompt, w, gitops.head(t["repo"]), idem_key)
+        task_id = self._create(target, prompt, w, gitops.head(t["repo"]), idem_key)
+        self._forget_limit(task_id, w.key, "user", only_unknown=True)
+        return task_id
 
     def verify(self, task_id, live: bool = False, worker: str | None = None) -> str:
         """확정한 뒤 달라진 결과물을 새로 검증한다. 설계와 구현 없이 지금 내용으로 시험부터 다시 하고 새 최종 승인을 받는다.
@@ -351,7 +352,7 @@ class Manager:
             self.led.transition(task_id, "queued", ("stopped",), "user_resume", db)
             if to != w:
                 self._switch(db, task_id, w, to, "사람이 골랐습니다")
-        self._forget_limit(to.key)  # 사람이 지금 해 보라고 했다. 아직 막혀 있으면 공급자가 다시 알려 준다
+        self._forget_limit(task_id, to.key, "user")  # 사람이 지금 해 보라고 했다. 아직 막혀 있으면 공급자가 다시 알려 준다
         self._spawn(task_id)
 
     # ───────────── 구독 한도와 워커 전환 ─────────────
@@ -372,15 +373,17 @@ class Manager:
                        "until=excluded.until, detail=excluded.detail, seen_at=excluded.seen_at", (w.key, until, trouble.detail, now()))
             self.led._event(db, task_id, "engine", "usage_limit", {"worker": w.key, "until": until, "detail": trouble.detail}, step)
 
-    def _forget_limit(self, key, only_unknown=False):
+    def _forget_limit(self, task_id, key, why, step=None, only_unknown=False):
+        """한도 기록을 지우고, 지웠다면 왜 지웠는지 남긴다. answered = 이 워커가 다시 답했다, user = 사람이 지금 해 보라고 했다."""
         with self.led.tx() as db:
-            db.execute("DELETE FROM worker_limits WHERE worker=?" + (" AND until IS NULL" if only_unknown else ""), (key,))
+            if db.execute("DELETE FROM worker_limits WHERE worker=?" + (" AND until IS NULL" if only_unknown else ""), (key,)).rowcount:
+                self.led._event(db, task_id, "engine", "usage_limit_cleared", {"worker": key, "why": why}, step)
 
-    def _switch(self, db, task_id, frm: Worker, to: Worker, why):
+    def _switch(self, db, task_id, frm: Worker, to: Worker, why, step=None):
         db.execute("UPDATE tasks SET worker=? WHERE id=?", (to.key, task_id))
-        self.led._event(db, task_id, "engine", "worker_switched", {"from": frm.key, "to": to.key, "why": why})
+        self.led._event(db, task_id, "engine", "worker_switched", {"from": frm.key, "to": to.key, "why": why}, step)
 
-    def _choose(self, task_id, eff) -> Worker:
+    def _choose(self, task_id, eff, step) -> Worker:
         """이번 호출을 맡을 워커. 한도에 걸려 있으면 정책대로 다른 구독 워커에 넘기거나, 자리를 비우고 멈춘다."""
         w = worker_of(self.led.task(task_id))
         limit = self._limit(w.key)
@@ -397,7 +400,7 @@ class Manager:
                     continue  # 로그인하지 않은 워커는 후보가 아니다
         if free := next((k for k in others if self._limit(k) is None), None):
             with self.led.tx() as db:
-                self._switch(db, task_id, w, WORKERS[free], limit["detail"])
+                self._switch(db, task_id, w, WORKERS[free], limit["detail"], step)
             return WORKERS[free]
         known = [self._after(r["until"]) for r in (limit, *map(self._limit, others)) if r and r["until"]]
         raise self._wait(task_id, f"{w.title}: {limit['detail']}", min(known, default=None), how == "ask")
@@ -478,7 +481,7 @@ class Manager:
                                     f"approval_{action or want}", db)
                 self.led._event(db, task_id, "engine", "approval_decided",
                                 {"request_id": request_id, "kind": ap["kind"], "decision": action or want, "reason": reason,
-                                 "subject": ap["subject"]})
+                                 "subject": ap["subject"]}, ap["step"])
         if stale:
             raise Stale("오래된 승인 요청입니다(실행이 끊겨 무효화됨)")
         crashpoint("after_decision")
@@ -866,7 +869,7 @@ class Manager:
         async with self.workers:  # 동시에 도는 에이전트 수의 한도
             tried = set()
             while True:
-                w = self._choose(task["id"], self._guard(task["id"]))
+                w = self._choose(task["id"], self._guard(task["id"]), step)
                 if w.key in tried:  # 공급자가 곧바로 풀린다고 해도 워커끼리 끝없이 주고받지 않는다
                     raise self._wait(task["id"], f"{w.title}: 한도에 도달했습니다", datetime.now(timezone.utc) + timedelta(seconds=max(1, self.cfg.limit_margin)))
                 tried.add(w.key)
@@ -911,7 +914,7 @@ class Manager:
                 if failure:
                     raise Stop(trouble.reason, f"{trouble.detail}. {CLAUDE_HOW if w.key == 'claude' else ''}".strip(" ."))
             elif failure is None and w.billing == "plan":
-                self._forget_limit(w.key)
+                self._forget_limit(task_id, w.key, "answered", step)
             if failure is None:
                 return result, session_id
             # 일시적 실행 실패의 재시도: 세션이 시작되기 전(공급자 호출 전)이고 무과금일 때만.

@@ -1,6 +1,6 @@
 [project]
 name = "hacknyang-orchestrator"
-version = "0.1.1"
+version = "0.2.0"
 description = "HackNyang MAO Archon — 로컬 다중 에이전트 실행 엔진"
 requires-python = ">=3.11"
 dependencies = [
@@ -36,7 +36,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["hacknyang", "hacknyang.runners"]
-package-data = { hacknyang = ["web/*", "web/sf/*"] }
+package-data = { hacknyang = ["web/*", "web/sf/*", "web/office/*"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -216,11 +216,11 @@ class Ledger:
     def void_pending(self, db, task_id, kinds=("tool",), why="void"):
         """끊긴 콜백의 승인 요청을 무효화한다. 과거 승인을 재사용하지 않기 위함."""
         marks = ",".join("?" * len(kinds))
-        rows = db.execute(f"SELECT id FROM approvals WHERE task_id=? AND state='pending' AND kind IN ({marks})",
+        rows = db.execute(f"SELECT id, step FROM approvals WHERE task_id=? AND state='pending' AND kind IN ({marks})",
                           (task_id, *kinds)).fetchall()
         for r in rows:
             db.execute("UPDATE approvals SET state='void', reason=?, decided_at=? WHERE id=?", (why, now(), r["id"]))
-            self._event(db, task_id, "engine", "approval_void", {"request_id": r["id"], "reason": why})
+            self._event(db, task_id, "engine", "approval_void", {"request_id": r["id"], "reason": why}, r["step"])
         return [r["id"] for r in rows]
 
     def usage(self, task_id) -> dict:

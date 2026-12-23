@@ -5,7 +5,7 @@
   <p>AI 에이전트가 설계하고, 고치고, 검토합니다. <b>무엇을 바꿀지는 사람이 결정합니다.</b></p>
   <p>한국어 · <a href="README.en.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.1--alpha-d4af37" alt="버전 0.1.1-alpha">
+    <img src="https://img.shields.io/badge/version-0.2.0-d4af37" alt="버전 0.2.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="루프백 전용">
@@ -15,7 +15,7 @@
 </div>
 
 > [!WARNING]
-> **알파 버전입니다. 실제 Claude·ChatGPT 구독 계정 연동은 아직 검증하지 않았습니다.**
+> **초기 버전(0.x)입니다. 실제 Claude·ChatGPT 구독 계정 연동은 아직 검증하지 않았습니다.**
 > 구독 워커는 설치된 공식 CLI를 **로컬 대역(stub) 서버**에 연결해서만 시험했습니다. 실제 로그인, 실제 모델 응답, 실제 한도·과금 신호는 확인한 적이 없습니다.
 > 모의 워커로는 계정 없이 전체 흐름을 바로 써 볼 수 있습니다.
 
@@ -35,15 +35,24 @@
 
 ## 화면
 
+### 고양이 사무실
+
+지금 무슨 일이 벌어지는지 냥이 16마리가 보여 줍니다. 아르콘이 지휘봉을 흔들면 맡은 냥이가 일하고, 파일을 쓰려면 서류를 들고 내 책상으로 옵니다. 시험이 실패하면 땀을 흘리고, 구독 한도에 걸리면 잠들고 레스큐가 이어받습니다.
+**움직임은 모두 실행 원장의 기록에서 나옵니다.** 기록에 없는 일은 보여 주지 않고, 승인과 거절도 그 자리에서 합니다. 끝난 작업은 처음부터 다시 볼 수 있습니다.
+
+![고양이 사무실: 고양이 16마리가 있는 사무실 그림, 승인을 기다리는 냥이의 말풍선, 결정 단추, 오른쪽에 단계별 진행과 기록](docs/images/office.webp)
+
+### 작업 화면
+
 아래 화면은 모두 실제 MAO이며, AI 공급자 자리에 **로컬 대역 서버**를 연결하고 연습 저장소로 촬영했습니다. 화면 언어는 현재 한국어입니다.
 
-### 파일 쓰기 승인과 워커 인계
+#### 파일 쓰기 승인과 워커 인계
 
 Claude 구독이 5시간 한도에 닿자 Codex 구독이 이어받은 모습입니다. 누가 어디까지 했는지, 내가 결정할 것이 무엇인지 한 화면에서 보입니다.
 
 ![작업 화면: 구현 에이전트가 파일 쓰기 승인을 기다리고, 실시간 기록에 Claude 구독에서 ChatGPT 구독으로 워커가 전환된 내역이 보인다](docs/images/approval-handover.webp)
 
-### 최종 승인: 시험, 두 검토, 변경 내용을 보고 결정
+#### 최종 승인: 시험, 두 검토, 변경 내용을 보고 결정
 
 ![최종 승인 화면: 코드 리뷰와 요구사항 검증 결과, diff, 시험 출력, 승인·다시 고치기·거절 버튼](docs/images/final-approval.webp)
 
@@ -101,7 +110,7 @@ cd Multi-Agent-Orchestrator-MAO
 다른 터미널에서:
 
 ```bash
-.venv/bin/hnctl web                      # 브라우저용 일회용 링크
+.venv/bin/hnctl web                      # 브라우저용 일회용 링크. 위쪽 '사무실'이 고양이 사무실
 .venv/bin/hnctl start --target demo --task "slugify 함수를 추가하라."   # 워커를 적지 않으면 모의 워커
 .venv/bin/hnctl board                    # 지금 결정할 일
 ```
@@ -136,10 +145,10 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 검증과 한계
 
-| 시험 | 결과 (v0.1.1-alpha) |
+| 시험 | 결과 (v0.2.0) |
 |---|---|
-| 자동 시험, SQLite | 414개 통과, 실패 0 |
-| 자동 시험, PostgreSQL | 397개 통과, 17개 건너뜀(SQLite에서 시작해야 하는 이관·원장 시험) |
+| 자동 시험, SQLite | 427개 중 425개 통과. 2개(샌드박스의 메모리·프로세스 수 상한)는 시험한 클라우드가 지원하지 않아 확인하지 못함. v0.1.1-alpha에서는 VM에서 통과 |
+| 자동 시험, PostgreSQL | 바뀐 곳에 닿는 165개만 돌려 161개 통과, 2개 건너뜀, 2개는 시험 환경 문제로 실패([자세히](docs/VERIFICATION.md#판정)) |
 | 외부 AI 호출 · 실제 계정 로그인 | **0회** |
 
 시험의 통과는 실기 통과가 아닙니다. 시험 방법과 미검증 목록은 [검증 문서](docs/VERIFICATION.md)에 있습니다.
@@ -164,5 +173,5 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 라이선스와 브랜드
 
-- **라이선스는 아직 정하지 않았습니다.** 별도 허가가 없으면 모든 권리는 저작자에게 있습니다. `hacknyang/web/sf/`의 HackNyang Shared Foundation 파일은 [Apache-2.0](hacknyang/web/sf/LICENSE)입니다([NOTICE](hacknyang/web/sf/NOTICE)).
+- **라이선스는 아직 정하지 않았습니다.** 별도 허가가 없으면 모든 권리는 저작자에게 있습니다. `hacknyang/web/sf/`의 HackNyang Shared Foundation 파일은 [Apache-2.0](hacknyang/web/sf/LICENSE)입니다([NOTICE](hacknyang/web/sf/NOTICE)). 사무실 화면의 글꼴 주아(Jua)는 [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt)이며 쓰는 글자만 담았습니다.
 - **아르콘(Archon)** 은 HackNyang MAO의 공식 마스코트이며, [`MAO.png`](MAO.png)가 공식 브랜드 이미지입니다.

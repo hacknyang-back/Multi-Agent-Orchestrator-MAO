@@ -5,7 +5,7 @@
   <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
   <p><a href="README.md">한국어</a> · English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.1--alpha-d4af37" alt="version 0.1.1-alpha">
+    <img src="https://img.shields.io/badge/version-0.2.0-d4af37" alt="version 0.2.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
@@ -15,7 +15,7 @@
 </div>
 
 > [!WARNING]
-> **This is an alpha. Integration with real Claude and ChatGPT subscription accounts has NOT been verified.**
+> **This is an early (0.x) version. Integration with real Claude and ChatGPT subscription accounts has NOT been verified.**
 > The subscription workers have only been tested by running the installed official CLIs against **local stub servers**. No real sign-in, real model response, or real limit or billing signal has ever been observed.
 > The mock worker lets you try the whole flow without any account.
 
@@ -35,15 +35,24 @@ The browser and the terminal client (`hnctl`) work on the same tasks.
 
 ## Screens
 
+### The cat office
+
+Sixteen cats show what is happening right now. Archon conducts, the cat in charge starts working, and a cat that wants to write a file brings the paper to your desk. A failed test makes the cat sweat; a usage limit puts it to sleep and Rescue takes over.
+**Every movement comes from the run ledger.** Nothing is shown that was not recorded, you approve or deny on the spot, and finished tasks can be replayed from the start.
+
+![Cat office: a cartoon office with sixteen cats, a speech bubble on the cat waiting for approval, a decision button, and the step list and log on the right](docs/images/office.webp)
+
+### Task screens
+
 All screenshots show the real MAO with **local stub servers** in place of the AI providers, working on a practice repository. The user interface is currently Korean only.
 
-### Write approval and worker handover
+#### Write approval and worker handover
 
 The Claude subscription hit its 5-hour limit and the Codex subscription took over.
 
 ![Task screen: the implementing agent waits for a file-write approval; the live log shows the handover from the Claude subscription to the ChatGPT subscription](docs/images/approval-handover.webp)
 
-### Final approval: decide from tests, two reviews and the diff
+#### Final approval: decide from tests, two reviews and the diff
 
 ![Final approval screen with code review, requirement check, diff, test output and approve / redo / reject buttons](docs/images/final-approval.webp)
 
@@ -99,7 +108,7 @@ cd Multi-Agent-Orchestrator-MAO
 In another terminal:
 
 ```bash
-.venv/bin/hnctl web                      # one-time browser link
+.venv/bin/hnctl web                      # one-time browser link; the cat office is '사무실' in the header
 .venv/bin/hnctl start --target demo --task "Add a slugify function."   # mock worker unless you name one
 .venv/bin/hnctl board                    # what needs your decision
 ```
@@ -132,10 +141,10 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.1.1-alpha) |
+| Suite | Result (v0.2.0) |
 |---|---|
-| Automated tests, SQLite | 414 passed, 0 failed |
-| Automated tests, PostgreSQL | 397 passed, 17 skipped (migration and ledger tests that must start on SQLite) |
+| Automated tests, SQLite | 425 of 427 passed. 2 (sandbox memory and process limits) could not be checked because the cloud machine used does not support them; they passed on a VM for v0.1.1-alpha |
+| Automated tests, PostgreSQL | Only the 165 tests touched by this change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
 | External AI calls · real account sign-ins | **0** |
 
 Passing these tests is not a live-account pass. See [verification](docs/VERIFICATION.md) (Korean).
@@ -152,5 +161,5 @@ The detailed documents are in Korean: [guide](docs/GUIDE.md) · [architecture](d
 
 ## License and brand
 
-- **No project license has been chosen yet**; all rights are reserved unless permission is given. The HackNyang Shared Foundation files under `hacknyang/web/sf/` are [Apache-2.0](hacknyang/web/sf/LICENSE) ([NOTICE](hacknyang/web/sf/NOTICE)).
+- **No project license has been chosen yet**; all rights are reserved unless permission is given. The HackNyang Shared Foundation files under `hacknyang/web/sf/` are [Apache-2.0](hacknyang/web/sf/LICENSE) ([NOTICE](hacknyang/web/sf/NOTICE)). The office screen uses a subset of the Jua font under the [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt).
 - **Archon** is the official mascot of HackNyang MAO; [`MAO.png`](MAO.png) is the official brand image.
