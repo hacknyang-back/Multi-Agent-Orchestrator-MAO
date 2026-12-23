@@ -94,7 +94,10 @@ def test_feed_follows_every_task(server):
         server.post(f"/approvals/{server.pending(one)['id']}/deny", reason="MARK-REASON")
         server.post(f"/approvals/{server.pending(one)['id']}/approve")
         server.post(f"/approvals/{server.pending(one, 'final')['id']}/approve")
-        got += hear(ws, lambda m: any(a["task_id"] == two for a in m["asks"]) and any(t["id"] == one and t["state"] == "succeeded" for t in m["tasks"]))
+        # 확정할 차례와 두 번째 작업의 차례 가운데 어느 쪽이 먼저인지는 정해져 있지 않다. 두 번째를 취소하면 첫 번째가 끝난다
+        got += hear(ws, lambda m: any(a["task_id"] == two for a in m["asks"]))
+        server.post(f"/tasks/{two}/cancel")
+        got += hear(ws, lambda m: {(t["id"], t["state"]) for t in m["tasks"]} == {(one, "succeeded"), (two, "cancelled")})
         with pytest.raises(TimeoutError):
             ws.recv(timeout=1.5)  # 달라진 것이 없으면 조용하다
     assert not any(m["start"] for m in got)

@@ -17,6 +17,7 @@
 | `api.py` · `webauth.py` | FastAPI. 127.0.0.1 고정, HTTP·WebSocket 인증, 일회용 링크 → 세션 쿠키 |
 | `cli.py` | `hnctl`. 공개 API만 호출 |
 | `web/` | 빌드 단계와 외부 요청이 없는 정적 화면. CLI와 같은 API를 쓴다 |
+| `feed.py` · `web/office/` | 고양이 사무실: 모든 작업의 소식(`/events`)과 그 소식으로 움직이는 화면 |
 | `workflow.py` | LangGraph: 설계 → 구현 → 시험 → 정책 → 두 검토 → 판정 → 승인 → 확정 |
 | `manager.py` | 상태, 시도, 승인, 재개, 취소, 한도 대기, 워커 전환, Git 확정 |
 | `ledger.py` · `db.py` · `pg.py` | 실행 원장(SQLite), 선택적 PostgreSQL 이관·복귀 |
@@ -52,6 +53,22 @@ sequenceDiagram
   U->>M: 승인
   M->>M: 로컬 커밋 · 태그 (main에는 병합하지 않음)
 ```
+
+## 고양이 사무실
+
+```mermaid
+flowchart LR
+  L[(실행 원장)] --> F[feed.py<br/>정해 둔 기록과 항목만]
+  F -->|WebSocket /events| O[office.js<br/>화면, 결정할 일, 차례]
+  O --> S[office-story.js<br/>기록 하나 = 장면 하나]
+  S --> P[office-paint.js<br/>그림 위의 움직임]
+```
+
+- **기록이 없으면 움직임도 없다.** 장면은 원장의 이벤트에서만 나온다. 기록과 관계없는 것은 숨쉬기, 눈 깜빡임, 꼬리, 그림에 처음부터 있던 음표와 말풍선뿐이다.
+- **결정할 일은 장면에서 짐작하지 않는다.** 서버가 첫 화면과 같은 목록(`audit.board`)을 함께 보내고, 승인 창은 작업 화면의 것을 그대로 쓴다.
+- `/events`는 작업마다 마지막으로 보낸 `seq` 다음만 잇는다. 이어받기 위치는 없고, 다시 이으면 `start`와 함께 처음부터 받는다. 인증은 작업별 스트림과 같다. 에이전트의 글, 거절한 까닭, 시험 출력, 파일 내용은 보내지 않는다(`feed.FIELDS`가 허용 목록).
+- 그림은 확정된 원본이다. 냥이를 다시 그리지 않고 테두리(`office-parts.js`)를 따라 오려 조금 늘이거나 기울인다.
+- 파일은 이 화면을 열 때만 받는다(약 0.55MB, 고해상도 화면은 약 0.73MB). 첫 화면의 120 KB 상한은 그대로다.
 
 ## 격리
 
@@ -99,6 +116,7 @@ sequenceDiagram
 | 이번 호출을 누가 맡는가 | `Manager._choose`. 고른 워커는 호출과 단계에 기록된다 |
 | 무엇을 함께 돌리는가 | `Manager.lanes`(프로젝트마다 하나)와 `slot`(전체 `HN_WORKERS`) |
 | 프로젝트 설정의 검사 | `Config.target_problem` |
+| 어느 냥이가 무엇을 맡는가 | `office-story.js`의 `CATS`, `HOME`, `BUILDERS`. 새 이벤트를 장면으로 만들려면 `FOLD`와 `feed.FIELDS`에 한 줄씩 |
 | 사용량과 시간의 집계 | `ledger.tally`, `audit.metrics`. 화면과 `hnctl`은 여기서 나온 값만 보여 준다 |
 
 다른 워커(예: 로컬 LLM)는 `workers.py`에 한 줄, `relay.py`에 공급자 규칙, 필요하면 러너를 더한다. Responses API를 말하는 로컬 서버라면 Codex 러너를 그대로 쓰고 중계 목적지를 루프백으로 고정하면 된다. 아직 만들거나 시험하지 않았다.
