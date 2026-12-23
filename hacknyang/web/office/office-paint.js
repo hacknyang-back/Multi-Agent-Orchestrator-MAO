@@ -12,7 +12,7 @@ const HEAD = { scout: [1258, 628], phone: [1358, 1094], neo: [1802, 820], archon
 const TAG = { dock: [1390, 668] };  // 옆 냥이의 말풍선에 가리는 이름표만 옮긴다
 const RANK = ["wait", "stuck", "work", "limit", "pause", "rest"];  // 한 냥이가 여러 작업에 있을 때 보여 줄 순서
 const FILL = { wait: "#ffe9a8", stuck: "#ffd5cf", limit: "#dfe3f6", pause: "#ece7e0" };
-const LID = { neo: "#d7e6ff", prompt: "#9bf08a", dock: "#9fe0ff", cube: "#b996ff", rescue: "#ffb765", loupe: "#ffe27a", scout: "#7fe0f5", snap: "#7fe6e8", aegis: "#ff8d86" };  // 감은 눈의 색. 뜬 눈에서 잰 색을 밝힌 것
+const LID = { neo: "#4a3350", prompt: "#9bf08a", dock: "#9fe0ff", cube: "#b996ff", rescue: "#ffb765", loupe: "#ffe27a", scout: "#7fe0f5", snap: "#7fe6e8", aegis: "#ff8d86" };  // 감은 눈의 색. 뜬 눈에서 잰 색을 밝힌 것(네오는 렌즈가 밝아 어둡게)
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, ease = (v) => v * v * (3 - 2 * v), mix = (a, b, v) => a + (b - a) * v;
 const FONT = "Jua, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif";
 const NOTE = ["M-9,9 a7.5,5.6 -20 1 0 11,-1.5 L2,-12 C8,-10 12,-6 10,1 C9,-3 6,-5 5.4,-5.4 L5.4,8 a7.5,5.6 -20 0 1 -14.4,1 Z",

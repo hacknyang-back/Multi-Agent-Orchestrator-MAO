@@ -16,6 +16,8 @@ cd Multi-Agent-Orchestrator-MAO
 
 개발은 `main`에서 가지를 내어 한다. 이 버전의 작업은 모두 `main`에 있고, 따로 남겨 둔 가지는 없다.
 
+걷는 냥이의 그림과 길은 준비되어 있고 기록과의 연결이 남았다: [그림을 준비한 과정](docs/OFFICE_ART.md).
+
 사무실을 고칠 때:
 
 | 하려는 일 | 고칠 곳 (`hacknyang/`) |
