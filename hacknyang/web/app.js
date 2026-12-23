@@ -497,7 +497,7 @@ const KIND = {
   final_approval_requested: "최종 승인", side_effect: "Git 기록", session_gap: "기록 누락", result_changed: "결과 변경", recovery: "복구",
   judge_result: "통합 판정", plan: "수정 계획", step_reused: "결과 재사용", reconciled: "이어가기 대조", late_result: "늦은 결과",
   remote_planned: "원격 계획", remote_state: "원격 상태", remote_update: "원격 진행", remote_lost: "응답 유실", remote_unreachable: "원격 연결 끊김",
-  usage_limit: "한도 도달", worker_switched: "워커 전환", budget_alert: "예산 경보", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
+  usage_limit: "한도 도달", usage_limit_cleared: "한도 풀림", worker_switched: "워커 전환", budget_alert: "예산 경보", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
   retry: "다시 시도", approval_reused: "앞선 답 재사용", cleanup_failed: "정리 실패",
 };
 const VOID = {
@@ -528,6 +528,7 @@ function describe(e) {
     case "reconciled": return `끝난 단계 ${d.reused.length}개 확인`;
     case "approval_decided": return `${{ approved: "승인", denied: "거절", rework: "재작업 요청" }[d.decision]}${d.reason ? `: ${d.reason}` : ""}`;
     case "usage_limit": return `${WORKER[d.worker]}: ${d.detail}${d.until ? `. ${clock(d.until)}에 풀립니다` : ""}`;
+    case "usage_limit_cleared": return `${WORKER[d.worker]}: ${d.why === "user" ? "사람이 지금 다시 해 보라고 했습니다" : "다시 답을 받았습니다"}`;
     case "worker_switched": return `${WORKER[d.from]}에서 ${WORKER[d.to]}로. ${d.why}`;
     case "usage": return d.source === "plan" ? `구독 사용${d.tokens ? ` (${tokens(d.tokens)})` : d.note ? `. ${d.note}` : ""}` : `${usd(d.cost_usd, d.cost_usd === null)} (${SOURCE[d.source] ?? d.source})`;
     case "test_result": return d.passed ? "통과" : `실패(종료 코드 ${d.exit_code})`;
@@ -567,7 +568,8 @@ async function showTask(id) {
     document.title = `${need ? "(결정 필요) " : ""}${title} - HackNyang MAO`;
     const count = rows.filter((c) => c.word !== "해당 없음"), past = count.filter((c) => ["pass", "no", "hand"].includes(c.kind)).length;
     redraw(head,
-      el("p", { className: "soft" }, el("a", { href: `#/p/${encodeURIComponent(t.target)}` }, t.target), ` 작업 ${t.id}, ${t.worker_title}${t.mode === "stub" ? ", 시험용 대역" : ""}${t.policy_version ? `, 정책 ${t.policy_version}` : ""}`, t.verify_of ? [", ", el("a", { href: `#/t/${t.verify_of}` }, `작업 ${t.verify_of}`), "의 재검증"] : ""),
+      el("p", { className: "soft" }, el("a", { href: `#/p/${encodeURIComponent(t.target)}` }, t.target), ` 작업 ${t.id}, ${t.worker_title}${t.mode === "stub" ? ", 시험용 대역" : ""}${t.policy_version ? `, 정책 ${t.policy_version}` : ""}`, t.verify_of ? [", ", el("a", { href: `#/t/${t.verify_of}` }, `작업 ${t.verify_of}`), "의 재검증"] : "",
+        ", ", el("a", { href: active || t.state === "stopped" ? "#/office" : `#/office/${t.id}` }, active || t.state === "stopped" ? "사무실에서 보기" : "사무실에서 다시 보기")),
       el("h1", {}, title), title !== t.prompt.trim() ? full : "");
     redraw(desk, band("h2", b[0], b[1],
       el("div", { className: "track", role: "img", "aria-label": `${count.length}단계 중 ${past}단계 끝남` }, count.map((c) => el("i", { className: c.kind }))),
@@ -750,6 +752,13 @@ async function showTask(id) {
 }
 
 // ── 길 찾기 ──
+/** 고양이 사무실(office/)은 열 때만 내려받는다. id가 있으면 그 작업의 기록을 다시 재생한다. */
+async function showOffice(id) {
+  const mine = turn, office = await import("/office.js").catch(() => { throw new ApiError(0, "offline", "사무실 화면을 읽지 못했습니다. 서버가 켜져 있는지 확인하고 새로 고침하세요"); });
+  const past = id && await Promise.all([api(`/tasks/${id}`), api(`/tasks/${id}/events`)]);
+  if (mine !== turn) return;
+  stream = office.open(app, { el, api, once, toast, redraw, setLink, clip, clock, because, stateTag, askView, showMissing, ASK, WORKER, TERMINAL: ["succeeded", "cancelled", "failed"], steady: () => pressed }, past);
+}
 async function route() {
   const hash = location.hash.slice(1);
   if (hash.startsWith("code=")) {  // 일회용 링크: 주소와 방문 기록에서 바로 지운다
@@ -764,6 +773,7 @@ async function route() {
   try {
     if (kind === "p") await showTasks(decodeURIComponent(arg));
     else if (kind === "t") await showTask(arg);
+    else if (kind === "office") await showOffice(arg);
     else await showTargets();
   } catch (e) {
     if (mine !== turn) return;  // 이미 떠난 화면의 실패가 지금 화면을 지우지 않게

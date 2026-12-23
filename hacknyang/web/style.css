@@ -21,6 +21,7 @@ p { margin: 0; }
 .brand { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; text-decoration: none; font-weight: 700; font-size: 1.125rem; }
 .brand b { color: var(--gold); font-weight: 800; }
 .brand img { border-radius: 50%; }
+.go { display: inline-flex; align-items: center; min-height: 2.75rem; margin-right: auto; padding: 0 .75rem; color: var(--silver); white-space: nowrap; } .go:hover { color: #fff; }
 #link { font-size: .875rem; color: var(--silver); }
 #link.lost { background: var(--hn-warn-soft); color: var(--hn-warn); padding: .125rem .625rem; border-radius: 1rem; font-weight: 600; }
 main { max-width: 76rem; margin: 0 auto; padding: 1.25rem 1rem 4rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
