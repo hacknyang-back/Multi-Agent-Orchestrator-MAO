@@ -301,6 +301,181 @@ def test_office_respects_reduced_motion_and_points_at_cats(server, chromium):
     assert p.problems() == []
 
 
+# ── 걷는 냥이 ── 위치는 화면이 실제로 쓰는 값(paint.where)을 바탕 그림(2336×1752)의 점으로 바꿔 읽는다
+
+WALKERS = ("prompt", "dock", "cube", "scout", "loupe", "aegis")
+
+
+def watch(p):
+    """20ms마다 여섯 냥이의 발 자리를 적어 둔다. P는 그림, AT(이름)은 [x, y], FAR(이름, 길목)은 거기까지의 거리."""
+    p.js("""import('/office-walk-parts.js').then(({ WALK }) => {
+      window.P = document.querySelector('.stage canvas').paint; window.NODE = WALK.node; window.TRACK = {};
+      window.AT = (id) => { const u = document.querySelector('.stage canvas').clientWidth / 2336, [x, , y] = P.where(id); return [x / u, y / u]; };
+      window.FAR = (id, n) => Math.hypot(AT(id)[0] - NODE[n][0], AT(id)[1] - NODE[n][1]);
+      window.SEAT = Object.fromEntries(%s.map((id) => [id, AT(id).join()]));
+      clearInterval(window.EYE); window.EYE = setInterval(() => { for (const id in SEAT) (TRACK[id] ??= []).push(AT(id)); }, 20);
+    })""" % json.dumps(WALKERS))
+    assert p.js("Object.keys(SEAT).length") == 6
+
+
+def reaches(p, who, node, timeout=30):
+    p.until(f"FAR('{who}', '{node}') < 6", timeout)
+
+
+def sits(p, who, timeout=30):
+    p.until(f"AT('{who}').join() === SEAT['{who}']", timeout)
+
+
+def leap(p, who):
+    """적어 둔 자리 사이에서 가장 크게 움직인 거리. 그림은 한 번에 0.2초 넘게 나아가지 않는다."""
+    return p.js(f"TRACK['{who}'].reduce(([m, a], b) => [Math.max(m, a ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0), b], [0, null])[0]")
+
+
+def visited(p, who, node):
+    return p.js(f"TRACK['{who}'].some(([x, y]) => Math.hypot(x - NODE['{node}'][0], y - NODE['{node}'][1]) < 6)")
+
+
+@needs_browser
+def test_cats_fetch_an_orb_and_wait_at_my_desk(server, chromium):
+    p = office(server, chromium)
+    watch(p)
+    task = server.new_task()
+    reaches(p, "prompt", "neo")
+    shot(p, "walk-neo")
+    p.see("NOTES.md 파일을 써도 될까요?")  # 결정할 일은 냥이를 기다리지 않는다
+    reaches(p, "prompt", "moon")
+    time.sleep(1.5)
+    assert p.js("FAR('prompt', 'moon')") < 6, "답을 받을 때까지 책상 앞에 있는다"
+    shot(p, "walk-desk")
+    server.post(f"/approvals/{server.pending(task)['id']}/deny", reason="x")
+    server.post(f"/approvals/{server.pending(task)['id']}/approve")
+    sits(p, "prompt", 60)
+    reaches(p, "scout", "neo", 60)
+    sits(p, "scout")
+    finish(server, task)
+    p.see("작업이 모두 끝났습니다", 90)
+    for who in ("scout", "aegis", "loupe"):
+        assert visited(p, who, "neo"), who
+        sits(p, who)
+    assert not any(visited(p, who, n) for who in ("dock", "cube") for n in ("neo", "moon")), "맡은 일이 없는 냥이는 걷지 않는다"
+    assert max(leap(p, who) for who in WALKERS) < 140 and p.problems() == []
+    # 다시 보기의 2배속에서도 모두 다녀온다
+    p.js(f"location.hash = '#/office/{task}'")
+    p.see("지난 기록을 다시 보여 줍니다")
+    p.click("2배속")
+    watch(p)
+    p.see("여기까지가 이 작업의 기록입니다", 90)
+    for who in ("prompt", "scout", "aegis", "loupe"):
+        assert visited(p, who, "neo"), f"2배속의 {who}"
+    assert p.problems() == []
+
+
+@needs_browser
+def test_a_cat_turns_around_on_the_way(server, chromium):
+    """도중에 단계가 끝나거나 답을 받으면 있던 자리에서 돌아선다. 그림에 시키는 장면(acts)을 직접 넣어 때를 맞춘다."""
+    p = office(server, chromium)
+    watch(p)
+    work = "['job', 'dock', 't:implement', { st: 'work', label: '구현', title: 'x' }]"
+    p.js(f"P.act([{work}, ['stream', 'dock', 't:implement', 1]])")
+    p.until("FAR('dock', 'c') < 40")
+    p.js("P.act([['job', 'dock', 't:implement', null, true]])")
+    sits(p, "dock")
+    assert not visited(p, "dock", "cross"), "네오에게 가지 않고 돌아섰다"
+    # 책상으로 가다가 답을 받으면 서류 없이 돌아선다. 네오 쪽에 있었으면 자리까지 되돌아가지 않고 바로 책상으로 간다
+    p.js(f"P.act([{work}, ['stream', 'dock', 't:implement', 1]])")
+    reaches(p, "dock", "neo")
+    p.js("TRACK.dock = []; P.act([['job', 'dock', 't:implement', { st: 'wait', label: '승인 요청', title: 'x' }], ['ask', 'r1', 'dock']])")
+    p.until("FAR('dock', 'door') < 40")
+    p.js(f"P.act([{work}, ['answer', 'r1', true]])")
+    assert not visited(p, "dock", "d")
+    sits(p, "dock")
+    assert not visited(p, "dock", "moon") and leap(p, "dock") < 80
+    # 잠깐 화면 밖으로 나갔다 와도 하던 심부름을 잊지 않는다
+    p.js(f"P.act([{work}, ['stream', 'dock', 't:implement', 1]])")
+    p.js("document.querySelector('.stage').style.marginTop = '-4000px'")
+    p.until("!P.moving")
+    p.js("document.querySelector('.stage').style.marginTop = ''")
+    reaches(p, "dock", "neo")
+    # 여럿이 기다리면 온 차례대로 다른 자리에 선다
+    p.js("P.act(['prompt', 'cube', 'dock'].flatMap((id) => [['job', id, 'a:' + id, { st: 'wait', label: '승인 요청', title: 'x' }], ['ask', 'a' + id, id]]))")
+    p.until("['prompt', 'cube', 'dock'].every((id) => ['moon', 'moon2', 'moon3'].some((n) => FAR(id, n) < 6))")
+    assert p.js("new Set(['prompt', 'cube', 'dock'].map((id) => AT(id).map(Math.round).join())).size") == 3
+    shot(p, "walk-three")
+    assert p.problems() == []
+
+
+@needs_browser
+def test_pointing_at_a_cat_away_from_its_seat(server, chromium):
+    p = office(server, chromium)
+    watch(p)
+    p.js("window.PAGE = ([x, y]) => { const r = document.querySelector('.stage canvas').getBoundingClientRect(), u = r.width / 2336; return [r.left + x * u, r.top + y * u]; }; 0")
+    x0, y0 = p.js("PAGE([AT('prompt')[0], AT('prompt')[1] - 90])")
+    server.new_task()
+    reaches(p, "prompt", "moon")
+
+    def point(x, y):
+        p.cmd("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    point(*p.js("PAGE([AT('prompt')[0], AT('prompt')[1] - 90])"))
+    p.until("!document.querySelector('.tip').hidden && document.querySelector('.tip').textContent.includes('프롬프트')")
+    assert "NOTES.md 쓰기 승인을 기다리는 중" in p.js("document.querySelector('.tip').textContent")
+    point(x0, y0)
+    p.until("document.querySelector('.tip').hidden")
+    time.sleep(.3)
+    assert p.js("document.querySelector('.tip').hidden"), "빈자리에는 아무도 없다"
+    assert p.problems() == []
+
+
+@needs_browser
+def test_cats_are_in_place_without_walking(server, chromium):
+    """다시 이은 화면, 처음 연 화면, 움직임 줄이기에서는 걷지 않고 있을 곳에 있다."""
+    p = office(server, chromium)
+    watch(p)
+    task = server.new_task()
+    p.until("FAR('prompt', 'cross') < 60")  # 걷는 도중에 끊는다
+    server.kill9()
+    p.see("연결 끊김")
+    server.start()
+    p.see("작업이 멈췄습니다")
+    assert p.js("AT('prompt').join() === SEAT.prompt"), "멈춘 작업의 냥이는 자리에 앉아 있다"
+    server.post(f"/tasks/{task}/resume")
+    p.see("NOTES.md 파일을 써도 될까요?")
+    reaches(p, "prompt", "moon")
+    p.js("clearInterval(EYE); location.hash = '#/'")
+    p.until("!document.querySelector('.office-page')")
+    p.cmd("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce"}])
+    for calm in (True, False):
+        p.cmd("Emulation.setEmulatedMedia", features=[{"name": "prefers-reduced-motion", "value": "reduce" if calm else ""}])
+        p.js("location.hash = '#/office'")
+        doing(p, "프롬프트", "쓰기 승인을 기다리는 중")
+        p.js("window.P = document.querySelector('.stage canvas').paint; 0")
+        assert p.js("FAR('prompt', 'moon')") < 6, "처음부터 책상 앞에 있다"
+        if calm:
+            still = "document.querySelector('.stage canvas').toDataURL()"
+            a = p.js(still)
+            time.sleep(1)
+            assert p.js(still) == a, "움직임을 줄이면 그림이 멈춰 있다"
+            shot(p, "walk-calm")
+        p.js("location.hash = '#/'")
+        p.until("!document.querySelector('.office-page')")
+    assert p.problems() == []
+
+
+@needs_browser
+def test_walking_fits_a_phone(server, chromium):
+    p = office(server, chromium, width=360, height=740)
+    watch(p)
+    server.new_task()
+    for node in ("neo", "moon"):
+        reaches(p, "prompt", node)
+        p.js("[...document.querySelectorAll('.cats button')].find(b => b.textContent.includes('프롬프트')).click()")
+        p.until("!document.querySelector('.tip').hidden")
+        wide = p.js("[...document.querySelectorAll('body *')].filter(e => !e.closest('.pan')).filter(e => e.getBoundingClientRect().right > 361).map(e => e.tagName + '.' + e.className)")
+        assert p.js("document.documentElement.scrollWidth") == 360 and wide == [], node
+        p.until("(([t, q]) => t.left >= q.left && t.right <= q.right)(['.tip', '.pan'].map(c => document.querySelector(c).getBoundingClientRect()))", 5)  # 설명이 잘리지 않는다
+        shot(p, f"walk-phone-{node}")
+    assert p.problems() == []
+
+
 def test_office_files(server):
     folder = ROOT / "hacknyang/web/office"
     for f in folder.iterdir():

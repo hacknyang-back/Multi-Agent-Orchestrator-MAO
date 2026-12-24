@@ -1,6 +1,6 @@
 [project]
 name = "hacknyang-orchestrator"
-version = "0.2.0"
+version = "0.3.0"
 description = "HackNyang MAO Archon — 로컬 다중 에이전트 실행 엔진"
 requires-python = ">=3.11"
 dependencies = [

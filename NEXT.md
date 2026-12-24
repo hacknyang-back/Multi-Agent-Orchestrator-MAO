@@ -1,6 +1,6 @@
 # NEXT — 이어서 할 일
 
-현재: **v0.2.0.** 고양이 사무실이 실제 원장의 기록으로 움직인다. Ubuntu 22.04 VM에서 자동 시험 427개가 모두 통과했다. 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
+현재: **v0.3.0.** 고양이 사무실의 냥이 여섯이 실제 원장의 기록에 맞춰 걷는다. Ubuntu 22.04 VM에서 자동 시험 432개가 모두 통과했다. 로컬 대역 기준 합격, **실제 Claude·ChatGPT 구독 계정 연동은 미검증**.
 배경: [개발 기록](docs/HISTORY.md) · [검증](docs/VERIFICATION.md) · [아키텍처](docs/ARCHITECTURE.md)
 
 ## 0. 다른 컴퓨터에서 이어받기
@@ -22,12 +22,15 @@ cd Multi-Agent-Orchestrator-MAO
 |---|---|
 | 냥이의 이름, 맡는 일, 배정 | `web/office/office-story.js`의 `CATS`, `HOME`, `BUILDERS` |
 | 새 이벤트를 장면으로 | `office-story.js`의 `FOLD`와 `feed.py`의 `FIELDS`. 작업 화면의 `web/app.js` `KIND`에도 이름을 단다 |
+| 걷는 냥이가 갈 곳 | `office-story.js`의 `goal`, 걷는 냥이는 `CATS`의 `walks` |
+| 길, 서는 자리, 앞을 가리는 가구 | `office-walk-parts.js`(자리표), 걷는 빠르기와 시간은 `office-walk.js`의 `PACE`, `GIFT`, `MOST`. [그림을 준비한 과정](docs/OFFICE_ART.md) |
 | 움직임의 모양과 빠르기 | `office-paint.js`, 장면 사이의 시간은 `office-story.js`의 `hold` |
 | 화면의 배치 | `office.js`, `office.css`. 모든 규칙을 `.office-page` 안에 둔다 |
 
 - **그림은 확정본이다. 냥이를 다시 그리거나 고치지 않는다.** 배치는 이름표를 켜면 보인다. SAC 냥이는 아직 그림이 없어 사무실에 없다.
 - 글꼴 주아는 쓰는 글자만 담았다(`office-jua.woff2`, 608자). 그림 위의 말풍선이나 제목에 새 글자를 쓰면 그 글자만 다른 글꼴로 나온다. 그때는 원본(Google Fonts의 Jua)에서 `pyftsubset --flavor=woff2`로 글자를 더해 다시 만든다.
-- 시험은 `tests/test_office.py`. `HN_SHOT_DIR=<폴더>`를 주면 장면을 찍어 둔다.
+- 장면을 더 길게 하지 않는다. `test_office_moves_with_the_real_ledger_and_takes_decisions`는 끝까지 30초를 기다리는데 한가한 VM에서 29.2초가 걸린다. 더 늘리려면 밀린 장면을 줄이는 방법부터 정한다.
+- 시험은 `tests/test_office.py`. 냥이의 실제 위치는 `document.querySelector('.stage canvas').paint.where('dock')`처럼 묻는다. `HN_SHOT_DIR=<폴더>`를 주면 장면을 찍어 둔다.
 
 ## 1. 실제 계정 연동 확인 (최우선, 계정 주인이 함께)
 
@@ -63,19 +66,20 @@ cd Multi-Agent-Orchestrator-MAO
 | 0.1.0 | 8단계 흐름, 구독 워커, 승인, 복구 | 끝 (2026-12-21) |
 | 0.1.1 | 멈춤·취소·복구 안정화, 여러 프로젝트 | 끝 (2026-12-23) |
 | 0.2.0 | 엔진 기록 보강, 고양이 사무실 | 끝 (2026-12-24) |
-| 0.2.x | 실기에서 찾은 문제 수정, 중계 허용 목록과 한도 신호 보정 | 위의 1번 뒤 |
-| 0.3 | **Windows에서 아이콘으로 열기.** 따로 이식하지 않고 같은 리눅스판을 WSL2 안에서 돌린다. 코드는 하나만 유지한다 | 다음 개발 |
-| 0.4 | 저장소 등록 절차 다듬기, 역할별 워커 지정(예: 설계와 검토를 다른 구독에) | |
-| 0.5 | 로컬 LLM 워커 | |
+| 0.3.0 | 걷는 냥이와 네오 | 끝 (2026-12-24) |
+| 0.3.x | 실기에서 찾은 문제 수정, 중계 허용 목록과 한도 신호 보정 | 위의 1번 뒤 |
+| 0.4 | **Windows에서 아이콘으로 열기.** 따로 이식하지 않고 같은 리눅스판을 WSL2 안에서 돌린다. 코드는 하나만 유지한다 | 다음 개발 |
+| 0.5 | 저장소 등록 절차 다듬기, 역할별 워커 지정(예: 설계와 검토를 다른 구독에) | |
+| 0.6 | 로컬 LLM 워커 | |
 | 이후 | 실제 원격 Windows 빌드, 목표를 여러 작업으로 나눠 배정, 서명·배포는 별도 결정 | |
 
-### 0.3을 시작할 때 먼저 확인할 것
+### 0.4를 시작할 때 먼저 확인할 것
 
 - [ ] WSL2의 Ubuntu에서 `bwrap`과 `systemd-run --user`가 그대로 도는가(`/etc/wsl.conf`의 `systemd=true`, cgroup v2의 메모리와 프로세스 수 상한). `./check.sh`의 격리 시험이 판정한다
 - [ ] Windows 브라우저가 WSL2의 `hn-….localhost`에 닿는가(일회용 링크의 출처 검사 포함)
 - [ ] 아이콘이 할 일: 서버가 꺼져 있으면 켜고, `hnctl web`의 링크를 브라우저로 연다. 창을 닫아도 진행 중인 작업은 계속된다
 
-### 0.4를 위해 준비된 것과 정할 것
+### 0.5를 위해 준비된 것과 정할 것
 
 | 항목 | 지금 있는 것 | 손댈 곳 | 먼저 정할 것 |
 |---|---|---|---|

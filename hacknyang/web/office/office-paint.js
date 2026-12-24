@@ -1,18 +1,22 @@
 // 정해진 그림 위에 얹는 움직임. 그림은 <img>가 보여 주고, 이 캔버스는 움직이는 것만 그린다.
 // 냥이는 다시 그리지 않는다. 그림에서 테두리대로 오려(office-parts.js) 아주 조금 늘이고 기울일 뿐이다.
-// 말풍선, 음표, 쪽지, 서류는 모두 원장의 기록에서 나온다(office-story.js). 기록과 관계없는 움직임은 숨쉬기, 눈 깜빡임, 꼬리뿐이다.
+// 말풍선, 음표, 쪽지, 서류는 모두 원장의 기록에서 나온다(office-story.js). 기록과 관계없는 움직임은 숨쉬기, 눈 깜빡임, 꼬리, 네오의 책에서 나는 은은한 빛뿐이다.
+// 걷는 냥이 여섯은 자리를 비운 동안에만 office-walk.webp의 그림으로 바꿔 그린다. 갈 곳은 office-story.js의 goal이 정하고, 걷는 동안 아무것도 기다리게 하지 않는다.
 import { PARTS } from "/office-parts.js";
-import { CATS } from "/office-story.js";
+import { CATS, goal } from "/office-story.js";
+import { GIFT, LEAP, PACE, along, drawCat, drawGlow, drawOrb, drawSky, errand, floorAt, fork, length, makeGlow, trail } from "/office-walk.js";
+import { WALK } from "/office-walk-parts.js";
 
 export const W = 2336, H = 1752;
 const FPS = 20, INK = "#3b2519", TAU = Math.PI * 2, LONG_AGO = -99;
-const TIP = [1074, 409], DESK = [[1382, 1262], [1424, 1240]], CHAIR = [1512, 1222], BOARD = [905, 470];  // 지휘봉 끝, 내 책상, 내 의자, 진행판으로 가는 길목
-const HUE = ["#a75fb4", "#3d9bd1", "#26a59b", "#ef8745", "#e5649c"], TONE = ["yellow", "blue", "pink", "violet"], SLOTS = 6;
+const TIP = [1074, 409], DESK = [[1382, 1262], [1424, 1240]], CHAIR = [1516, 1292], BOARD = [905, 470];  // 지휘봉 끝, 내 책상, 내 의자, 진행판으로 가는 길목
+const HUE = ["#a75fb4", "#3d9bd1", "#26a59b", "#ef8745", "#e5649c"], TONE = ["yellow", "blue", "pink", "violet"], ORB = ["#ffb52e", "#5fb2f5", "#ff86b8", "#a98bff"], SLOTS = 6;  // ORB: 지식 구슬의 색. 쪽지의 색과 같은 차례
 const HEAD = { scout: [1258, 628], phone: [1358, 1094], neo: [1802, 820], archon: [930, 372], camera: [866, 1012] };  // 말풍선이 설 곳. 그림에 이미 있는 말풍선은 새 말풍선이 덮는다
 const TAG = { dock: [1390, 668] };  // 옆 냥이의 말풍선에 가리는 이름표만 옮긴다
+const REACH = 1.5, STAY = 2;  // 음표가 냥이에게 닿기까지, 답을 받은 냥이가 돌아온 서류를 받고 책상을 떠나기까지(초)
 const RANK = ["wait", "stuck", "work", "limit", "pause", "rest"];  // 한 냥이가 여러 작업에 있을 때 보여 줄 순서
 const FILL = { wait: "#ffe9a8", stuck: "#ffd5cf", limit: "#dfe3f6", pause: "#ece7e0" };
-const LID = { neo: "#d7e6ff", prompt: "#9bf08a", dock: "#9fe0ff", cube: "#b996ff", rescue: "#ffb765", loupe: "#ffe27a", scout: "#7fe0f5", snap: "#7fe6e8", aegis: "#ff8d86" };  // 감은 눈의 색. 뜬 눈에서 잰 색을 밝힌 것
+const LID = { neo: "#4a3350", prompt: "#9bf08a", dock: "#9fe0ff", cube: "#b996ff", rescue: "#ffb765", loupe: "#ffe27a", scout: "#7fe0f5", snap: "#7fe6e8", aegis: "#ff8d86" };  // 감은 눈의 색. 뜬 눈에서 잰 색을 밝힌 것(네오는 렌즈가 밝아 어둡게)
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, ease = (v) => v * v * (3 - 2 * v), mix = (a, b, v) => a + (b - a) * v;
 const FONT = "Jua, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', sans-serif";
 const NOTE = ["M-9,9 a7.5,5.6 -20 1 0 11,-1.5 L2,-12 C8,-10 12,-6 10,1 C9,-3 6,-5 5.4,-5.4 L5.4,8 a7.5,5.6 -20 0 1 -14.4,1 Z",
@@ -43,16 +47,88 @@ const CAST = Object.entries(CATS).map(([id, c], i) => {
   return o;
 });
 const BY = Object.fromEntries(CAST.map((o) => [o.id, o]));
+/** 냥이를 가릴 수 있는 가구 */
+const FRONT = WALK.front.map((f) => ({ base: f.base, path: outline(f.path), r: bounds(f.path) }));
+const tall = (id) => WALK.cats[id].front[0][3] / WALK.scale;
 
 /** picture: 바탕 그림 <img>. 같은 그림을 두 번 펼쳐 두지 않으려고 그 요소에서 바로 오린다. */
-export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
+export function createPaint({ canvas, picture, atlasSrc, walkSrc, onPaint }) {
   const g = canvas.getContext("2d"), box = PARTS.box;
-  let img = null, atlas = null, k = 1, dpr = 1, clock = 0, on = true, still = false, names = false, held = null, raf = 0, last = 0, acc = 0, frames = 0, seen = true, over = false;
+  let img = null, atlas = null, steps = null, glow = null, k = 1, dpr = 1, clock = 0, on = true, still = false, names = false, held = null, raf = 0, last = 0, acc = 0, frames = 0, seen = true, over = false;
+  let pace = 1, stars = 1, shine = 0;  // 장면의 빠르기(밀리면 빨라진다), 네오의 별자리에 이어진 별, 책에서 나는 빛의 세기
   let s = fresh();
 
   function fresh() {
-    return { cat: Object.fromEntries(CAST.map((o) => [o.id, { jobs: new Map(), st: "rest", label: "", at: LONG_AGO, flash: null }])), note: new Map(), stream: [], paper: [], ask: new Map(), hop: {}, party: LONG_AGO, count: 0, word: "승인", counted: LONG_AGO };
+    return { cat: Object.fromEntries(CAST.map((o) => [o.id, { jobs: new Map(), st: "rest", label: "", at: LONG_AGO, flash: null }])), note: new Map(), stream: [], paper: [], ask: new Map(), hop: {}, party: LONG_AGO, count: 0, word: "승인", counted: LONG_AGO, burst: [],
+      walk: Object.fromEntries(CAST.filter((o) => o.c.walks).map((o) => [o.id, { id: o.id, way: trail(o.id, "neo"), s: 0, at: "home", to: "home", want: "home", since: LONG_AGO, turn: 0, v: PACE, far: 0, back: false, side: 1, job: null, orb: null, sat: LONG_AGO }])) };
   }
+
+  // ── 걷기 ── 자리는 '제자리에서 시작하는 길(way) 위의 거리(s)' 하나로만 나타낸다. 어디서 마음이 바뀌어도 길을 따라 돌아서고, 건너뛰지 않는다
+  // at: 서 있는 곳(걷는 중이면 null), to: 가는 곳, want: 가고 싶은 곳, job: 구슬을 받을 일, orb: 들고 있는 구슬의 색
+  /** 먼저 온 냥이가 없는 자리 */
+  function spot(w, to) {
+    const used = Object.values(s.walk).filter((x) => x !== w && x.to === to).map((x) => x.turn), n = WALK.spot[to]?.length ?? 1;
+    return Math.max(0, [...Array(n).keys()].find((i) => !used.includes(i)) ?? n - 1);
+  }
+  function want(w) {
+    const c = s.cat[w.id];
+    if (w.job && !["work", "wait"].includes(c.jobs.get(w.job.key)?.st)) w.job = null;  // 받기 전에 그 일이 끝났다
+    return goal(c.st, Boolean(w.job));
+  }
+  function stride(w, dt) {
+    const to = want(w);
+    if (to !== w.want) Object.assign(w, { want: to, since: clock });
+    if (to !== w.to && clock >= Math.max(to === "neo" ? w.job.due : 0, w.at === "moon" ? w.since + STAY / pace : 0)) {
+      const turn = spot(w, to);
+      Object.assign(w, { to, turn, at: null, v: to === "neo" ? errand(w.id).v : to === "moon" ? PACE : w.v, aim: to === "home" ? null : trail(w.id, to, turn) });
+    }
+    if (w.at === "neo" && clock >= w.until) { w.orb = w.job.tone; w.job = null; }
+    if (w.at) return hand(w, clock);
+    let go = w.v * pace * dt;
+    w.far += go;
+    if (w.aim && w.aim !== w.way) {  // 다른 길로: 갈라지는 곳까지만 되돌아간다
+      const f = fork(w.way, w.aim), d = Math.min(go, Math.max(0, w.s - f));
+      w.s -= d; go -= d; w.back = d > 0;
+      if (w.s <= f + .01) w.way = w.aim;
+    }
+    if (go > 0) {
+      const end = w.aim ? length(w.way) : 0;
+      if (Math.abs(end - w.s) > .01) w.back = end < w.s;
+      w.s = end < w.s ? Math.max(end, w.s - go) : Math.min(end, w.s + go);
+      if (w.s === end) arrive(w);
+    }
+    w.side += ((facing(w).left ? -1 : 1) - w.side) * Math.min(1, dt * 9);
+  }
+  function arrive(w) {
+    w.at = w.to;
+    if (w.at === "neo") Object.assign(w, { got: clock, until: clock + GIFT / pace });
+    if (w.at === "home") { if (w.orb !== null) s.burst.push({ at: clock, x: BY[w.id].foot[0], y: BY[w.id].r[1] + 60 }); w.orb = null; w.sat = clock; }
+  }
+  /** 책상에 닿으면 들고 온 서류를 건넨다 */
+  function hand(w, t) { if (w.at === "moon") for (const p of s.paper) if (p.who === w.id && p.at === Infinity) Object.assign(p, { a: head(BY[w.id]), at: t }); }
+  /** 걷지 않고 있을 곳에 바로 둔다 */
+  function snap(w) {
+    w.job = w.orb = null;
+    const to = want(w), turn = w.to === to ? w.turn : spot(w, to), way = trail(w.id, to === "home" ? "neo" : to, turn);
+    Object.assign(w, { to, want: to, at: to, turn, way, aim: null, s: to === "home" ? 0 : length(way), since: LONG_AGO, sat: LONG_AGO, side: to === "moon" ? -1 : 1 });
+    hand(w, LONG_AGO);
+  }
+  const rest = () => Object.values(s.walk).forEach(snap);
+  /** 서 있을 때는 네오나 내 책상 쪽을 본다 */
+  function facing(w) {
+    const p = along(w.way, w.s);
+    if (w.at) return { ...p, left: w.at === "moon", up: false };
+    return w.back ? { ...p, left: !p.left, up: !p.up } : p;
+  }
+  /** 자리를 비운 냥이면 그 냥이의 걸음, 앉아 있으면 null */
+  const away = (o) => { const w = s.walk[o.id]; return w && w.at !== "home" ? w : null; };
+  function pose(w) {
+    const p = facing(w), leap = w.id === "aegis" && p.leg === 1 ? Math.sin(Math.PI * Math.min(1, w.s / Math.hypot(w.way[1][0] - w.way[0][0], w.way[1][1] - w.way[0][1]))) * LEAP : 0;
+    return { ...p, id: w.id, far: w.at ? 26 : w.far, lift: leap + (still ? 0 : hop(clock - (s.hop[w.id] ?? LONG_AGO)) * 34) };
+  }
+  // 지금 그 냥이의 테두리와 말풍선 자리: 걷는 냥이를 따라간다
+  const rect = (o) => { const w = away(o); if (!w) return o.r; const p = pose(w), h = tall(o.id); return [p.x - 60, p.y - h - p.lift, p.x + 60, p.y + 3 - p.lift]; };
+  const head = (o) => { if (!away(o)) return o.head; const [x0, y0, x1] = rect(o); return [(x0 + x1) / 2, y0]; };
 
   // ── 장면(acts)을 지금 모습으로 ── 조용히(quiet) 하면 결과만 남기고 움직이지 않는다
   let at = 0;
@@ -66,10 +142,13 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
       if (hop) s.hop[id] = at;
     },
     flash(id, label, secs) { s.cat[id].flash = { label, at, end: at + secs }; },
-    stream(id) { s.stream.push({ id, at }); },
-    paper(from, to) { s.paper.push({ a: BY[from].head, b: to ? BY[to].head : BOARD, at: at + (to ? 0 : 1.2), d: 1.8, end: true }); },
-    ask(id, who) { const p = { a: BY[who].head, b: DESK[s.ask.size & 1], at, d: 1.3 }; s.ask.set(id, p); s.paper.push(p); },
-    answer(id, ok) { const p = s.ask.get(id); if (p) { p.back = at; p.ok = ok; s.ask.delete(id); } },
+    stream(id, key, tone) {
+      s.stream.push({ id, at, v: pace });
+      if (s.walk[id]) s.walk[id].job = { key, tone, due: at + REACH / pace };
+    },
+    paper(from, to) { s.paper.push({ a: head(BY[from]), b: to ? BY[to].head : BOARD, at: at + (to ? 0 : 1.2), d: 1.8, end: true }); },
+    ask(id, who) { const p = { who, a: head(BY[who]), b: DESK[s.ask.size & 1], at: s.walk[who] ? Infinity : at, d: 1.3 }; s.ask.set(id, p); s.paper.push(p); },  // 걷는 냥이는 책상에 닿은 뒤에 건넨다
+    answer(id, ok) { const p = s.ask.get(id); if (p) { p.back = p.at === Infinity ? LONG_AGO : at; p.ok = ok; s.ask.delete(id); } },  // 건네기 전이면 돌아올 서류도 없다
     note(key, n) {
       const o = s.note.get(key);
       if (!n) { s.note.delete(key); return seat(); }
@@ -112,8 +191,20 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
       made.eyes = o.eyes.map((e) => { const [one, q] = cut(square(e), 0); copy(q, e); return one; });
       cuts.set(o.id, made);
     }
+    for (const f of FRONT) {  // 걷는 냥이 앞에 다시 덮을 가구. 빈자리를 얹은 뒤에 오려야 앉아 있던 냥이가 되살아나지 않는다
+      const [one, q] = cut(f.r, 2), z = one.c.width / one.w, r = [one.x, one.y, one.w, one.h];
+      q.clip(f.path); copy(q, r);
+      for (const e of Object.values(WALK.seat)) if (e[0] < r[0] + r[2] && e[0] + e[2] > r[0] && e[1] < r[1] + r[3] && e[1] + e[3] > r[1]) empty(q, e);
+      f.cut = one;
+    }
+    for (const [id, e] of Object.entries(WALK.seat)) { const [one, q] = cut(square(e), 0); empty(q, e); seats.set(id, one); }
+    if (!glow) glow = makeGlow();
+    orbs.length = 0;
+    for (const hue of ORB) { const [one, q] = cut([-34, -34, 34, 34], 0); drawOrb(q, 0, 0, 0, hue); orbs.push(one); }
   }
-  const put = (one) => g.drawImage(one.c, one.x, one.y, one.w, one.h);
+  const orbs = [], seats = new Map(), empty = (q, [x, y, w, h, ax, ay]) => q.drawImage(steps, ax, ay, w, h, x, y, w, h);
+  /** 화면 크기에 거의 맞춰 오려 둔 조각이라 가벼운 보간으로 충분하다. 큰 그림에서 바로 줄여 그릴 때만 medium을 쓴다 */
+  const put = (one) => { g.imageSmoothingQuality = "low"; g.drawImage(one.c, one.x, one.y, one.w, one.h); g.imageSmoothingQuality = "medium"; };
 
   // ── 냥이 ──
   const hop = (dt) => dt > 0 && dt < 1.1 ? Math.abs(Math.sin(dt / 1.1 * TAU)) * (1 - dt / 1.1) : 0;
@@ -128,6 +219,7 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
     if (s.hop[o.id] !== undefined) up += hop(clock - s.hop[o.id]) * .075;
     if (still) { up = 1; lean = 0; wag = 0; }
     put(made.plate);
+    if (o.id === "neo") drawGlow(g, glow, clock, .3 + .7 * shine);
     if (made.tail) { g.save(); g.translate(...o.tp); g.rotate(wag * Math.PI / 180); g.translate(-o.tp[0], -o.tp[1]); put(made.tail); g.restore(); }
     g.save(); g.translate(...o.foot); g.rotate(lean * Math.PI / 180); g.scale(1 - (up - 1) * .35, up); g.translate(-o.foot[0], -o.foot[1]);
     if (held === o) { g.strokeStyle = "#ffc93c"; g.lineWidth = 13; g.lineJoin = "round"; g.stroke(o.body); }
@@ -138,11 +230,39 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
       g.translate(...o.ap); g.rotate((still ? 0 : Math.sin(clock * (lead > 5 ? 5.2 : 2.1)) * lead - lead * .35) * Math.PI / 180); g.translate(-o.ap[0], -o.ap[1]); put(made.arm);
     }
     g.restore();
+    if (o.id === "neo") drawSky(g, clock, stars);
+    sweat(o, now);
+  }
+  function sweat(o, now) {
+    const r = rect(o);
     if (now.st === "stuck") for (const d of [0, .5]) {  // 땀방울
-      const u = still ? .4 + d * .3 : (clock * .9 + d) % 1, x = o.r[2] - 14 + u * 16, y = o.r[1] + 22 - Math.sin(u * 3) * 14 + d * 20;
+      const u = still ? .4 + d * .3 : (clock * .9 + d) % 1, x = r[2] - 14 + u * 16, y = r[1] + 22 - Math.sin(u * 3) * 14 + d * 20;
       g.globalAlpha = 1 - u * u; g.beginPath(); g.moveTo(x, y - 11); g.quadraticCurveTo(x + 9, y + 3, x, y + 7); g.quadraticCurveTo(x - 9, y + 3, x, y - 11);
       g.fillStyle = "#7fd0f5"; g.fill(); g.lineWidth = 3; g.strokeStyle = INK; g.stroke(); g.globalAlpha = 1;
     }
+  }
+  /** 자리를 비운 냥이. 그린 직후, 바닥선이 발보다 아래에 있는 가구를 그 둘레에만 다시 덮는다 */
+  function walker(o, w) {
+    const p = pose(w), now = s.cat[o.id], sway = w.at && !still ? Math.sin((clock + o.beat) * 1.8) * 1.3 * Math.PI / 180 : 0;
+    g.save(); g.translate(p.x, p.y); g.rotate(sway); g.translate(-p.x, -p.y);
+    drawCat(g, steps, { ...p, ring: held === o ? 6.5 * k : 0 });
+    g.restore();
+    const box = [p.x - 95, p.y - 185 - p.lift, p.x + 95, p.y + 20];
+    g.save(); g.beginPath(); g.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]); g.clip();
+    for (const f of FRONT) if (f.r[0] < box[2] && f.r[2] > box[0] && f.r[1] < box[3] && f.r[3] > box[1] && p.y < floorAt(f.base, p.x)) put(f.cut);
+    g.restore();
+    sweat(o, now);
+  }
+  /** 지식 구슬: 네오의 책에서 나와 냥이의 머리 옆에 들려 자리까지 간다. 앉으면 별이 되어 퍼진다 */
+  function gifts() {
+    for (const w of Object.values(s.walk)) {
+      const giving = w.at === "neo" && w.job;
+      if (w.at === "home" || !giving && w.orb === null) continue;
+      const p = pose(w), u = giving ? ease(clamp((clock - w.got) / (w.until - w.got))) : 1, [bx, by] = WALK.neo.book, one = orbs[giving ? w.job.tone : w.orb], z = mix(.35, 1, u);
+      const x = mix(bx, p.x + w.side * 70, u), y = mix(by, p.y - 122 - p.lift + Math.sin(clock * 3) * 4, u) - Math.sin(u * Math.PI) * 30;
+      g.drawImage(one.c, x - one.w / 2 * z, y - one.h / 2 * z, one.w * z, one.h * z);
+    }
+    if (!still) for (const b of s.burst) { const u = (clock - b.at) / .8; for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + .4; star(b.x + Math.cos(a) * (24 + u * 70), b.y + Math.sin(a) * (20 + u * 56), 12, clamp(1 - u)); } }
   }
   /** 눈 깜빡임. 한도에 걸린 냥이는 감고 있는다. */
   function blink(o, made, now, c) {
@@ -158,8 +278,8 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
   }
 
   // ── 음표 빛줄기 ── 일을 맡은 냥이에게만 간다
-  function way(o) {
-    const x = o.head[0], y = o.head[1] + 12, dx = x - TIP[0], dy = y - TIP[1], far = Math.hypot(dx, dy);
+  function way([hx, hy]) {
+    const x = hx, y = hy + 12, dx = x - TIP[0], dy = y - TIP[1], far = Math.hypot(dx, dy);
     const a = dx > 0 ? [TIP[0] + dx * .22 + 40, TIP[1] - 60 + dy * .1] : dy < 60 ? [1010, 190] : [1270, 640], b = dx > 0 ? [x - dx * .12, y - 90 - far * .16] : dy < 60 ? [720, 170] : [x + 150, y - 190];
     return (u) => { const v = 1 - u, q = v * v * v, r = 3 * v * v * u, t = 3 * v * u * u, w = u * u * u; return [q * TIP[0] + r * a[0] + t * b[0] + w * x, q * TIP[1] + r * a[1] + t * b[1] + w * y]; };
   }
@@ -175,25 +295,27 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
   function streams() {
     if (still) return;
     for (const one of s.stream) {
-      const dt = clock - one.at, pos = way(BY[one.id]), head = ease(clamp(dt / 1.5)), tail = ease(clamp((dt - 2.4) / 1.5)), N = 44;
+      const dt = (clock - one.at) * one.v;
+      if (dt < REACH || !one.end) one.end = head(BY[one.id]);  // 닿을 때까지는 냥이를 따라가고, 닿은 뒤에 냥이가 떠나면 그 자리에서 사라진다
+      const pos = way(one.end), front = ease(clamp(dt / REACH)), tail = ease(clamp((dt - 2.4) / 1.5)), N = 44;
       if (tail >= 1) continue;
       g.lineCap = "round";
       for (const [w, col] of [[9, "rgba(255,255,240,.34)"], [3, "#f6c437"]]) {
         g.lineWidth = w; g.strokeStyle = col; g.beginPath();
         for (let l = -1.5; l <= 1.5; l++) for (let i = 0; i <= N; i++) {
-          const u = mix(tail, head, i / N), [x, y] = pos(u), [x2, y2] = pos(Math.min(1, u + .01)), d = Math.hypot(x2 - x, y2 - y) || 1, pinch = Math.sin(Math.PI * clamp(u * 1.04 + .02)), f = l * 11 * pinch + Math.sin(u * 9 - clock * 4) * 9 * pinch;
+          const u = mix(tail, front, i / N), [x, y] = pos(u), [x2, y2] = pos(Math.min(1, u + .01)), d = Math.hypot(x2 - x, y2 - y) || 1, pinch = Math.sin(Math.PI * clamp(u * 1.04 + .02)), f = l * 11 * pinch + Math.sin(u * 9 - clock * 4) * 9 * pinch;
           g[i ? "lineTo" : "moveTo"](x - (y2 - y) / d * f, y + (x2 - x) / d * f);
         }
         g.stroke();
       }
-      for (let i = 0; i < 6; i++) { const u = dt / 2.6 - i * .13; if (u <= tail || u >= head) continue; const [x, y] = pos(u); tune(x, y + Math.sin(clock * 5 + i) * 9, i, 1.35, clamp(Math.min(u, 1 - u) * 9), Math.sin(clock * 3 + i) * .16); }
-      if (head >= 1) { const [x, y] = BY[one.id].head; for (let i = 0; i < 5; i++) { const z = i * TAU / 5 + clock, r = 46 + (dt - 1.5) * 26; if (r < 100) star(x + Math.cos(z) * r, y + 60 + Math.sin(z) * r * .8, 13, clamp((100 - r) / 40)); } }
+      for (let i = 0; i < 6; i++) { const u = dt / 2.6 - i * .13; if (u <= tail || u >= front) continue; const [x, y] = pos(u); tune(x, y + Math.sin(clock * 5 + i) * 9, i, 1.35, clamp(Math.min(u, 1 - u) * 9), Math.sin(clock * 3 + i) * .16); }
+      if (front >= 1) { const [x, y] = one.end; for (let i = 0; i < 5; i++) { const z = i * TAU / 5 + clock, r = 46 + (dt - 1.5) * 26; if (r < 100) star(x + Math.cos(z) * r, y + 60 + Math.sin(z) * r * .8, 13, clamp((100 - r) / 40)); } }
     }
-    for (const o of CAST) {  // 일하는 동안에는 음표가 하나씩 이어진다
-      const now = s.cat[o.id], t = clock - now.at;
-      if (now.st !== "work" || o.id === "archon" || t < 4) continue;
+    for (const o of CAST) {  // 자리에 앉아 일하는 동안에는 음표가 하나씩 이어진다
+      const now = s.cat[o.id], t = clock - Math.max(now.at, s.walk[o.id]?.sat ?? LONG_AGO);
+      if (now.st !== "work" || o.id === "archon" || t < 4 || away(o)) continue;
       const dt = (t - 4) % 5, u = dt / 2.6;
-      if (u <= 1) { const [x, y] = way(o)(u); tune(x, y + Math.sin(dt * 5) * 8, o.i + Math.floor(t / 5) % 10, 1.1, clamp(Math.min(u, 1 - u) * 7), Math.sin(dt * 4) * .2); }
+      if (u <= 1) { const [x, y] = way(o.head)(u); tune(x, y + Math.sin(dt * 5) * 8, o.i + Math.floor(t / 5) % 10, 1.1, clamp(Math.min(u, 1 - u) * 7), Math.sin(dt * 4) * .2); }
     }
   }
 
@@ -228,7 +350,7 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
       if (clock < p.at || (p.end && u >= 1)) continue;
       if (p.back === undefined) { const [x, y] = arc(p.a, p.b, ease(u)); sheet(x, y, 1.15, 0, Math.sin(u * Math.PI) * .3); continue; }
       const v = clamp((clock - p.back - .8) / 1.2);
-      if (v < 1 && !still) { const [x, y] = arc(p.b, p.a, ease(v)); sheet(x, y, 1.15, p.ok ? clamp((clock - p.back) / .22) : 0, Math.sin(v * Math.PI) * .3); }
+      if (v < 1 && !still) { const [x, y] = arc(p.b, head(BY[p.who]), ease(v)); sheet(x, y, 1.15, p.ok ? clamp((clock - p.back) / .22) : 0, Math.sin(v * Math.PI) * .3); }
     }
   }
   function bubble(x, y, text, o = {}) {
@@ -246,30 +368,35 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
   }
   function talk() {
     for (const o of CAST) {
-      const now = s.cat[o.id], pop = clock - now.at, [x, y] = o.head;
+      const now = s.cat[o.id], pop = clock - now.at, [x, y] = head(o);
       if (now.st === "rest") { if (now.flash && !still && clock < now.flash.end) bubble(x, y, now.flash.label, { dot: true, pop: clock - now.flash.at }); continue; }
-      const coming = now.st === "work" && !still && pop < 1.2 && s.stream.some((q) => q.id === o.id && Math.abs(q.at - now.at) < .1);  // 음표가 닿은 뒤에 말한다
+      const coming = now.st === "work" && !still && s.stream.some((q) => q.id === o.id && Math.abs(q.at - now.at) < .1 && pop * q.v < 1.2);  // 음표가 닿은 뒤에 말한다
       if (!coming) bubble(x, y, now.st === "limit" ? `${now.label} zZ` : now.label, { dot: now.st === "work", fill: FILL[now.st], pop: now.st === "work" && o.id !== "archon" ? pop - 1.2 : pop });
     }
     if (s.count) bubble(...CHAIR, `${s.word} ${s.count}건`, { fill: "#ff8a7d", pop: clock - s.counted });
     const party = clock - s.party;
     if (!still && party < 6) for (let i = 0; i < 16; i++) { const u = (party * .5 + i * .137) % 1; star(940 + (i & 1 ? 1 : -1) * (150 + u * 260 + i * 6), 500 - i * 9 - u * 170 + u * u * 280, 16, (1 - u) * .95 * clamp(6 - party)); }
     if (names) for (const o of CAST) {
-      const fs = Math.max(24, 13 * dpr / k), [x, y] = TAG[o.id] ?? [o.foot[0], o.foot[1] + fs * .35], h = fs * 1.45;
+      const fs = Math.max(24, 13 * dpr / k), r = away(o) && rect(o), [x, y] = r ? [(r[0] + r[2]) / 2, r[3] + fs * .35] : TAG[o.id] ?? [o.foot[0], o.foot[1] + fs * .35], h = fs * 1.45;
       g.font = `${fs}px ${FONT}`;
       const w = g.measureText(o.c.name).width + fs;
       g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, h / 2); g.fillStyle = o.c.core ? "#ffc93c" : INK; g.fill();
       g.fillStyle = o.c.core ? INK : "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(o.c.name, x, y + fs * .05);
     }
   }
-  const order = [...CAST].sort((a, b) => a.r[3] - b.r[3]);
+  /** 먼 것부터. 책상에 앉은 다섯은 일어선 발의 자리, 이지스와 나머지는 테두리의 아래 끝, 걷는 냥이는 발의 y */
+  const depth = (o) => { const w = away(o); return w ? along(w.way, w.s).y : o.c.walks && o.id !== "aegis" ? WALK.home[o.id][1] : o.r[3]; };
   function draw() {
     if (!img || over) return;
     frames++;
-    s.stream = s.stream.filter((x) => clock - x.at < 4);  // 지나간 것은 버려 오래 켜 두어도 늘지 않게
+    s.stream = s.stream.filter((x) => (clock - x.at) * x.v < 4);  // 지나간 것은 버려 오래 켜 두어도 늘지 않게
     s.paper = s.paper.filter((p) => p.back !== undefined ? clock - p.back < 2 : !p.end || clock - p.at < p.d);
+    s.burst = s.burst.filter((b) => clock - b.at < .8);
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); g.setTransform(k, 0, 0, k, 0, 0); g.imageSmoothingQuality = "medium";
-    board(); order.forEach(cat); papers(); streams(); talk(); onPaint?.();
+    board();
+    for (const o of CAST) if (away(o)) put(seats.get(o.id));
+    for (const [o] of CAST.map((o) => [o, depth(o)]).sort((a, b) => a[1] - b[1])) { const w = away(o); if (w) walker(o, w); else cat(o); }
+    gifts(); papers(); streams(); talk(); onPaint?.();
   }
 
   // ── 돌리기 ── 화면에 안 보이거나 멈춰 두면 돌지 않는다
@@ -281,10 +408,16 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
     if (!last) last = now;
     acc += Math.min(200, now - last); last = now;
     if (acc < 1000 / FPS - 2) return;
-    clock += acc / 1000; acc = 0;
+    const dt = acc / 1000;
+    clock += dt; acc = 0;
+    for (const w of Object.values(s.walk)) stride(w, dt);
+    shine += (bright() - shine) * Math.min(1, dt * 3);
     draw();
   }
-  const wake = () => { if (live() && !raf) { last = 0; raf = requestAnimationFrame(tick); } };
+  /** 구슬을 건넬 때와 설계를 맡았을 때 책이 밝아진다 */
+  const bright = () => s.cat.neo.st === "work" || Object.values(s.walk).some((w) => w.at === "neo") ? 1 : 0;
+  // 가려진 탭에서는 걷지 않고 있을 곳에 둔다. 스크롤로 잠깐 안 보일 때는 시간만 멈췄다가 이어 걷는다
+  const wake = () => { if (document.hidden || still) rest(); if (live() && !raf) { last = 0; raf = requestAnimationFrame(tick); } };
   function size() {
     dpr = Math.min(2, devicePixelRatio || 1);
     const w = Math.round(canvas.clientWidth * dpr);
@@ -299,24 +432,29 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
   return {
     get frames() { return frames; }, get moving() { return Boolean(live()); },
     async start(src) {
-      const got = await Promise.all([load(picture, src), load(new Image(), atlasSrc)]);
+      const got = await Promise.all([load(picture, src), load(new Image(), atlasSrc), load(new Image(), walkSrc)]);
       await Promise.all(got.map((i) => i.decode?.())).catch(() => {});
       if (over) return;
-      [img, atlas] = got;
+      [img, atlas, steps] = got;
       watch.observe(canvas); fit.observe(canvas); size(); wake();
     },
     act(acts, quiet = false) {
       at = quiet || !live() ? LONG_AGO : clock;
       for (const [what, ...args] of acts) if (!(at === LONG_AGO && ["flash", "stream", "paper", "party"].includes(what))) DO[what](...args);
+      if (at === LONG_AGO) { for (const id of new Set(acts.filter((a) => a[0] === "job").map((a) => a[1]))) if (s.walk[id]) snap(s.walk[id]); shine = bright(); }
       if (!live()) draw();
     },
+    /** 장면의 빠르기. 다음 장면까지의 시간이 줄면 걸음도 그만큼 빨라져야 다녀올 수 있다 */
+    pace(v) { pace = v; },
+    /** 네오의 별자리에 이어진 별의 수(1~5) */
+    stars(n) { if (n !== stars) { stars = n; if (!live()) draw(); } },
     count(n, word) { if (n !== s.count || word !== s.word) { if (n > s.count) s.counted = live() ? clock : LONG_AGO; Object.assign(s, { count: n, word }); if (!live()) draw(); } },
     reset() { s = fresh(); draw(); },
-    play(v) { on = v; wake(); draw(); }, quiet(v) { still = v; wake(); draw(); }, names(v) { names = v; draw(); },
+    play(v) { on = v; wake(); draw(); }, quiet(v) { still = v; shine = bright(); wake(); draw(); }, names(v) { names = v; draw(); },
     at(x, y) {
       const u = canvas.clientWidth / W, a = x / u, b = y / u;
       let best = null, d = 1e9;
-      for (const o of CAST) { const [x0, y0, x1, y1] = o.r, q = Math.hypot(a - (x0 + x1) / 2, b - (y0 + y1) / 2); if (a > x0 - 14 && a < x1 + 14 && b > y0 - 14 && b < y1 + 14 && q < d) { d = q; best = o.id; } }
+      for (const o of CAST) { const [x0, y0, x1, y1] = rect(o), q = Math.hypot(a - (x0 + x1) / 2, b - (y0 + y1) / 2); if (a > x0 - 14 && a < x1 + 14 && b > y0 - 14 && b < y1 + 14 && q < d) { d = q; best = o.id; } }
       return best;
     },
     /** 냥이 소개의 얼굴: 같은 그림에서 그 자리만 작게 옮긴다. */
@@ -324,10 +462,10 @@ export function createPaint({ canvas, picture, atlasSrc, onPaint }) {
       const [x0, y0, x1, y1] = BY[id].r, z = Math.max(x1 - x0, y1 - y0) + 24, f = img.naturalWidth / W, q = small.getContext("2d");
       q.imageSmoothingQuality = "high"; q.drawImage(img, (x0 + x1 - z) / 2 * f, (y0 + y1 - z) / 2 * f, z * f, z * f, 0, 0, small.width, small.height);
     },
-    where(id) { const u = canvas.clientWidth / W, o = BY[id]; return [o.head[0] * u, o.r[1] * u, o.r[3] * u]; },
+    where(id) { const u = canvas.clientWidth / W, o = BY[id], r = rect(o); return [head(o)[0] * u, r[1] * u, r[3] * u]; },
     hold(id) { const o = id ? BY[id] : null; if (held !== o) { held = o; if (!live()) draw(); } },
     /** 이 냥이가 지금 하는 일. 여러 작업을 함께 맡고 있으면 급한 것부터. */
     doing(id) { const c = s.cat[id]; return { st: c.st, jobs: [...c.jobs.values()].reverse().sort((a, b) => RANK.indexOf(a.st) - RANK.indexOf(b.st)) }; },
-    close() { over = true; cancelAnimationFrame(raf); watch.disconnect(); fit.disconnect(); document.removeEventListener("visibilitychange", wake); cuts.clear(); canvas.width = canvas.height = 0; img = atlas = null; },
+    close() { over = true; cancelAnimationFrame(raf); watch.disconnect(); fit.disconnect(); document.removeEventListener("visibilitychange", wake); cuts.clear(); seats.clear(); for (const f of FRONT) f.cut = null; canvas.width = canvas.height = 0; img = atlas = steps = glow = null; },
   };
 }
