@@ -6,28 +6,33 @@ import { createPaint } from "/office-paint.js";
 
 const OLD = 10_000;  // 이보다 오래된 기록은 움직임 없이 결과만 보여 준다
 const MEANS = [
-  ["일을 맡김", "아르콘의 지휘봉에서 그 냥이에게 음표가 날아가고, 진행판의 쪽지가 그 칸으로 옮겨 갑니다."], ["승인 요청", "서류가 내 책상으로 날아옵니다. 승인하면 발도장이 찍혀 돌아가고, 거절하면 도장 없이 돌아갑니다."],
+  ["일을 맡김", "아르콘의 지휘봉에서 그 냥이에게 음표가 날아가고, 진행판의 쪽지가 그 칸으로 옮겨 갑니다."], ["승인 요청", "냥이가 내 책상 앞으로 와서 서류를 건넵니다. 승인하면 발도장이 찍혀 돌아가고, 거절하면 도장 없이 돌아갑니다. 아르콘, 액세스, 레스큐의 서류는 자리에서 날아옵니다."],
+  ["지식 구슬", "일을 맡은 냥이가 네오에게 가서 구슬을 받아 자리로 돌아옵니다. 구슬은 쪽지와 같은 색입니다. 네오의 별자리는 끝난 단계가 둘 늘 때마다 별이 하나씩, 다섯까지 이어집니다."],
+  ["책상 앞에 섬", "승인을 기다리는 냥이입니다. 답을 받으면 자리로 돌아갑니다. 냥이가 아직 걷는 중이어도 바로 결정할 수 있습니다."],
   ["막힘", "시험이나 검사를 통과하지 못하면 땀을 흘리고, 쪽지에 빨간 느낌표가 붙습니다."], ["구독 한도", "눈을 감고 쉽니다. 다른 구독 워커가 이어받으면 서류가 레스큐에게 넘어갑니다."],
-  ["단계가 끝남", "그 냥이가 폴짝 뜁니다. 작업이 모두 끝나면 다 같이 뛰고 쪽지가 초록색이 됩니다."], ["기록과 관계없음", "숨쉬기, 눈 깜빡임, 꼬리, 그리고 그림에 처음부터 있던 음표와 말풍선입니다."],
+  ["단계가 끝남", "그 냥이가 폴짝 뜁니다. 작업이 모두 끝나면 다 같이 뛰고 쪽지가 초록색이 됩니다."], ["기록과 관계없음", "숨쉬기, 눈 깜빡임, 꼬리, 네오의 책에서 나는 은은한 빛, 그리고 그림에 처음부터 있던 음표와 말풍선입니다."],
 ];
 
 /** 장면을 하나씩, 알아볼 수 있는 빠르기로 내보낸다. 엔진은 몇 밀리초 만에 여러 단계를 지나기도 한다. */
-function createLine(show, hurry) {
-  let line = [], next = 0, timer = 0, on = true, rate = 1;
+function createLine(show, hurry, calm) {
+  let line = [], next = 0, timer = 0, on = true, rate = 1, left = 0;
   function step() {
     clearTimeout(timer); timer = 0;
     while (on && line.length) {
       const wait = next - performance.now();
       if (wait > 0) { timer = setTimeout(step, wait); return; }
       const b = line.shift();
-      next = performance.now() + b.hold * 1000 / rate * (hurry && line.length > 24 ? .3 : hurry && line.length > 10 ? .6 : 1);
-      show(b);
+      const pace = rate / (hurry && line.length > 24 ? .3 : hurry && line.length > 10 ? .6 : 1);
+      next = performance.now() + (b.hold + (calm() ? 0 : b.trip ?? 0)) * 1000 / pace;
+      show(b, pace);
     }
   }
   return {
-    push(...more) { line.push(...more); step(); }, play(v) { on = v; step(); }, speed(v) { rate = v; next = Math.min(next, performance.now() + 500); step(); },
+    push(...more) { line.push(...more); step(); }, // 멈추거나 빠르기를 바꿔도 이 장면의 남은 몫은 그대로 둔다. 걷던 냥이가 마저 걷는다
+    play(v) { const now = performance.now(); if (on && !v) left = Math.max(0, next - now); if (!on && v) next = now + left; on = v; step(); },
+    speed(v) { const now = performance.now(); next = now + Math.max(0, next - now) * rate / v; left *= rate / v; rate = v; step(); },
     /** 남은 장면을 꺼내고 비운다. */
-    drain() { const rest = line; line = []; next = 0; clearTimeout(timer); return rest; }, get left() { return line.length; },
+    drain() { const rest = line; line = []; next = left = 0; clearTimeout(timer); return rest; }, get left() { return line.length; },
   };
 }
 
@@ -39,12 +44,13 @@ export function open(app, kit, past) {
 
   // ── 화면 뼈대 ──
   const canvas = el("canvas", { "aria-hidden": "true" }), tip = el("div", { className: "tip", hidden: true });
-  const picture = el("img", { width: 2336, height: 1752, alt: "위에서 비스듬히 본 만화 사무실. 고양이 16마리가 방마다 앉아 일하거나 쉬고, 가운데 단상에서 왕관을 쓴 고양이가 지휘합니다. 누가 무엇을 하는지는 아래 냥이 목록에 글로도 나옵니다." });
+  const picture = el("img", { width: 2336, height: 1752, alt: "위에서 비스듬히 본 만화 사무실. 고양이 16마리가 방마다 일하거나 쉬고, 가운데 단상에서 왕관을 쓴 고양이가 지휘합니다. 여섯은 일을 맡으면 빛나는 책을 든 네오에게 걸어가 구슬을 받아 오고, 승인을 기다릴 때는 내 책상 앞에 섭니다. 누가 무엇을 하는지는 아래 냥이 목록에 글로도 나옵니다." });
   const stage = el("div", { className: "stage" }, picture, canvas, tip), pan = el("div", { className: "pan" }, stage), ask = el("div", { className: "asking", hidden: true });
   const status = el("p", { role: "status" }), tools = el("div", { className: "tools" }), chips = el("div", { className: "chips" }), job = el("div"), list = el("ol", { className: "stages" }), told = el("ol", { className: "told" }), again = el("div");
   const cats = el("ul", { className: "cats" }), box = el("dialog", { className: "deciding", "aria-label": "승인 요청" });
-  const paint = createPaint({ canvas, picture, atlasSrc: "/office-cats.webp", onPaint: place });
-  const line = createLine((b) => { paint.act(b.acts, still); after(b); draw(); }, live);
+  const paint = createPaint({ canvas, picture, atlasSrc: "/office-cats.webp", walkSrc: "/office-walk.webp", onPaint: place });
+  const line = createLine((b, pace) => { paint.pace(pace); paint.act(b.acts, still); after(b); draw(); }, live, () => still);
+  canvas.paint = paint;  // 시험이 냥이의 실제 위치를 묻는 곳
 
   // ── 장면이 바뀔 때 글로 된 곳도 함께 ──
   function after(b) {
@@ -59,6 +65,7 @@ export function open(app, kit, past) {
   function draw() {
     if (over) return;
     if (!live) paint.count(asks.length, "승인");
+    paint.stars(Math.min(5, 1 + Math.floor([...steps.values()].flatMap(Object.values).filter((x) => x.st === "done").length / 2)));  // 지금 보여 준 단계 표에서 끝난 것만 센다
     const now = steps.get(focus) ?? {};
     list.replaceChildren(...STAGES.map(([key, name]) => { const s = now[key], who = s && (s.who === "me" ? "나" : CATS[s.who]?.name); return el("li", { className: s?.st ?? "" }, el("span", {}, name), el("small", {}, [who, STAGE_WORD[s?.st]].filter(Boolean).join(", "))); }));
     const many = known.size > 1;
@@ -102,7 +109,7 @@ export function open(app, kit, past) {
   const button = (text, onclick, props = {}) => el("button", { type: "button", onclick, ...props }, text);
   const toggle = (text, on, work) => button(text, (e) => { const v = e.currentTarget.getAttribute("aria-pressed") !== "true"; e.currentTarget.setAttribute("aria-pressed", String(v)); work(v); }, { "aria-pressed": String(on) });
   const calmly = (v) => { still = v; if (live && v) settle(line.drain()); paint.quiet(v); draw(); };
-  tools.append(...(live ? [] : [button("멈춤", (e) => { const go = e.currentTarget.textContent === "재생"; e.currentTarget.textContent = go ? "멈춤" : "재생"; paint.play(go); line.play(go); }, { className: "main" }), toggle("2배속", false, (v) => line.speed(v ? 2 : 1)), button("처음부터", () => replay())]),
+  tools.append(...(live ? [] : [button("멈춤", (e) => { const go = e.currentTarget.textContent === "재생"; e.currentTarget.textContent = go ? "멈춤" : "재생"; paint.play(go); line.play(go); }, { className: "main" }), toggle("2배속", false, (v) => { paint.pace(v ? 2 : 1); line.speed(v ? 2 : 1); }), button("처음부터", () => replay())]),
     toggle("움직임 줄이기", still, calmly), toggle("이름표", false, (v) => paint.names(v)));
 
   // ── 결정할 일 ── 지금 화면에서만. 서버가 알려 준 목록이고 기록에서 짐작하지 않는다
@@ -157,7 +164,7 @@ export function open(app, kit, past) {
     const now = Date.parse(m.now), old = [], fresh = [];
     skew = now - Date.now();
     for (const t of m.tasks) { known.set(t.id, t); story.meet(t); }
-    for (const e of m.events) { const b = story.tell(e); if (b) (Date.parse(e.ts) < now - OLD || !paint.moving ? old : fresh).push(b); }
+    for (const e of m.events) { const b = story.tell(e); if (b) (m.start || Date.parse(e.ts) < now - OLD || !paint.moving ? old : fresh).push(b); }  // 처음 열었거나 다시 이었으면 걷지 않고 지금 모습부터
     for (const id of known.keys()) if (!m.tasks.some((t) => t.id === id)) { known.delete(id); steps.delete(id); fresh.push({ task: id, acts: story.forget(id), hold: 0 }); }
     if (old.length || !paint.moving) settle([...line.drain(), ...old]);
     asks = m.asks;
@@ -190,7 +197,7 @@ export function open(app, kit, past) {
     line.drain(); story = createStory(say); log = []; asks = []; steps.clear(); paint.reset();
     story.meet({ id: t.id, title: clip(t.prompt, 60), target: t.target, worker: t.worker, order: t.order });
     const beats = events.map((e) => story.tell(e)).filter(Boolean);
-    beats.forEach((b, i) => { b.hold = Math.max(b.hold, Math.min(3.5, ((beats[i + 1]?.ts ?? b.ts) - b.ts) / 1000)); });  // 기다린 시간은 줄여서 보여 준다
+    beats.forEach((b, i) => { b.hold = Math.max(b.hold, Math.min(3.5, ((beats[i + 1]?.ts ?? b.ts) - b.ts) / 1000) - (b.trip ?? 0)); });  // 기다린 시간은 줄여서 보여 준다
     line.push(...beats); draw();
   }
 

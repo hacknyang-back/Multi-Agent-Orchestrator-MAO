@@ -5,7 +5,7 @@
   <p>AI 에이전트가 설계하고, 고치고, 검토합니다. <b>무엇을 바꿀지는 사람이 결정합니다.</b></p>
   <p>한국어 · <a href="README.en.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-d4af37" alt="버전 0.2.0">
+    <img src="https://img.shields.io/badge/version-0.3.0-d4af37" alt="버전 0.3.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="루프백 전용">
@@ -37,10 +37,12 @@
 
 ### 고양이 사무실
 
-지금 무슨 일이 벌어지는지 냥이 16마리가 보여 줍니다. 아르콘이 지휘봉을 흔들면 맡은 냥이가 일하고, 파일을 쓰려면 서류를 들고 내 책상으로 옵니다. 시험이 실패하면 땀을 흘리고, 구독 한도에 걸리면 잠들고 레스큐가 이어받습니다.
+지금 무슨 일이 벌어지는지 냥이 16마리가 보여 줍니다. 아르콘이 지휘봉을 흔들면 맡은 냥이가 일어나 네오에게서 지식 구슬을 받아 오고, 파일을 쓰려면 내 책상 앞으로 와서 답을 기다립니다. 시험이 실패하면 땀을 흘리고, 구독 한도에 걸리면 잠들고 레스큐가 이어받습니다.
 **움직임은 모두 실행 원장의 기록에서 나옵니다.** 기록에 없는 일은 보여 주지 않고, 승인과 거절도 그 자리에서 합니다. 끝난 작업은 처음부터 다시 볼 수 있습니다.
 
-![고양이 사무실: 고양이 16마리가 있는 사무실 그림, 승인을 기다리는 냥이의 말풍선, 결정 단추, 오른쪽에 단계별 진행과 기록](docs/images/office.webp)
+![고양이 사무실: 고양이 16마리가 있는 사무실 그림. 한 냥이는 책을 든 네오 앞에, 다른 냥이는 내 책상 앞에 서 있다. 아래에 결정 단추, 오른쪽에 단계별 진행과 기록](docs/images/office.webp)
+
+![구슬을 들고 책상 사이를 지나 자리로 돌아가는 독과, 내 책상 앞에서 승인을 기다리는 프롬프트. 독의 자리는 비어 있고 네오의 책에서 별자리가 떠오른다](docs/images/office-walking.webp)
 
 ### 작업 화면
 

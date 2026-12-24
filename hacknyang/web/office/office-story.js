@@ -1,18 +1,20 @@
 // 원장의 기록을 사무실의 말로 옮긴다: 어느 냥이가, 무엇을, 어떤 모습으로. 그림과 DOM은 모른다.
 // 기록 하나(event)가 장면 하나(beat)가 된다. beat = { task, ts, text: 기록 목록의 한 문장, acts: 그림에 시킬 것, hold: 다음 장면까지 둘 시간(초) }
+// trip은 걷는 냥이가 네오에게 다녀오는 시간(초). 움직임을 보여 줄 때만 hold에 더한다.
 // 기록에 없는 일은 만들지 않는다.
+import { errand } from "/office-walk.js";
 
-/** 냥이 표. part는 그림에서의 자리(office-parts.js). 배정을 바꾸려면 이 표와 아래 HOME, BUILDERS만 고친다. */
+/** 냥이 표. part는 그림에서의 자리(office-parts.js), walks는 걷는 그림이 있는 냥이(office-walk-parts.js). 배정을 바꾸려면 이 표와 아래 HOME, BUILDERS만 고친다. */
 export const CATS = {
   archon: { part: "archon", name: "아르콘", code: "MAO", job: "지휘와 판정", core: true, idle: "지휘하는 중" },
   neo: { part: "neo", name: "네오", code: "HKC", job: "설계", core: true, idle: "책 읽는 중" },
-  prompt: { part: "prompt", name: "프롬프트", code: "LAC", job: "구현", idle: "일을 기다리는 중" },
-  dock: { part: "dock", name: "독", code: "DAC", job: "구현", idle: "컨테이너 정리하는 중" },
-  cube: { part: "cube", name: "큐브", code: "KAC", job: "구현", idle: "일을 기다리는 중" },
+  prompt: { part: "prompt", walks: true, name: "프롬프트", code: "LAC", job: "구현", idle: "일을 기다리는 중" },
+  dock: { part: "dock", walks: true, name: "독", code: "DAC", job: "구현", idle: "컨테이너 정리하는 중" },
+  cube: { part: "cube", walks: true, name: "큐브", code: "KAC", job: "구현", idle: "일을 기다리는 중" },
   rescue: { part: "scarf", name: "레스큐", code: "FRC", job: "한도에 걸린 일 이어받기", idle: "일을 기다리는 중" },
-  scout: { part: "scout", name: "스카우트", code: "KSC", job: "시험", idle: "일을 기다리는 중" },
-  aegis: { part: "aegis", name: "이지스", code: "FAC", job: "정책 검사", idle: "높은 곳에서 지켜보는 중" },
-  loupe: { part: "loupe", name: "루페", code: "DFC", job: "코드 리뷰", idle: "일을 기다리는 중" },
+  scout: { part: "scout", walks: true, name: "스카우트", code: "KSC", job: "시험", idle: "일을 기다리는 중" },
+  aegis: { part: "aegis", walks: true, name: "이지스", code: "FAC", job: "정책 검사", idle: "높은 곳에서 지켜보는 중" },
+  loupe: { part: "loupe", walks: true, name: "루페", code: "DFC", job: "코드 리뷰", idle: "일을 기다리는 중" },
   sentinel: { part: "white", name: "센티넬", code: "SOC", job: "요구사항 검증", idle: "서류 읽는 중" },
   vault: { part: "gold", name: "볼트", code: "PVC", job: "커밋과 태그 보관", idle: "보관함 살펴보는 중" },
   snap: { part: "camera", name: "스냅", code: "SCC", job: "검증 증거 남기기", idle: "사진 찍을 거리 찾는 중" },
@@ -21,6 +23,8 @@ export const CATS = {
   maestro: { part: "towerL", name: "마에스트로", code: "DBOC", job: "대기조", idle: "캣타워에서 낮잠", nap: true },
   trace: { part: "rug", name: "트레이스", code: "MFC", job: "대기조", idle: "러그에서 낮잠", nap: true },
 };
+/** 걷는 냥이가 지금 갈 곳. st는 가장 급한 일의 상태, fresh는 새로 맡은 일의 구슬을 아직 받지 않았는가 */
+export const goal = (st, fresh) => st === "wait" ? "moon" : fresh ? "neo" : "home";
 const HOME = { design: "neo", test: "scout", policy: "aegis", code_review: "loupe", req_review: "sentinel", judge: "archon", plan: "archon", final: "archon", commit: "vault", remote: "access" };
 /** 구현은 작업마다 돌아가며 맡는다. 만든 차례(order)로 고르므로 다시 열어도, 다시 재생해도 같은 냥이다. */
 const BUILDERS = ["prompt", "dock", "cube"];
@@ -129,8 +133,8 @@ export function createStory(say) {
       if (d.worker) t.worker = d.worker;
       const who = whose(t, step, d.worker), acts = [...wake(t, who), ...(step === "implement" ? take(t, "plan") : []), ...put(t, step, who, "work", { worker: d.worker }), note(t, step)];
       if (AT[step] !== undefined) mark(t, step, "on", who);
-      if (who !== "archon") acts.push(["stream", who]);
-      return { text: TOLD[step](cat(who), d.round), hold: step === "plan" ? .8 : 1.6, acts };
+      if (who !== "archon") acts.push(["stream", who, key(t, step), t.tone]);
+      return { text: TOLD[step](cat(who), d.round), hold: step === "plan" ? .8 : 1.6, trip: CATS[who].walks ? errand(who).secs : 0, acts };
     },
     step_done(t, d, step) { mark(t, step, "done"); return { text: { design: "설계가 끝났습니다", implement: "구현이 끝났습니다" }[step] ?? null, hold: .7, acts: take(t, step, true) }; },
     step_reused(t, d, step) { mark(t, step, "done", whose(t, step)); return { text: `앞선 ${LABEL[step]} 결과를 그대로 씁니다`, hold: .6, acts: [note(t, step)] }; },

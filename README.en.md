@@ -5,7 +5,7 @@
   <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
   <p><a href="README.md">한국어</a> · English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-d4af37" alt="version 0.2.0">
+    <img src="https://img.shields.io/badge/version-0.3.0-d4af37" alt="version 0.3.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
@@ -37,10 +37,12 @@ The browser and the terminal client (`hnctl`) work on the same tasks.
 
 ### The cat office
 
-Sixteen cats show what is happening right now. Archon conducts, the cat in charge starts working, and a cat that wants to write a file brings the paper to your desk. A failed test makes the cat sweat; a usage limit puts it to sleep and Rescue takes over.
+Sixteen cats show what is happening right now. Archon conducts, the cat in charge gets up and fetches a knowledge orb from Neo, and a cat that wants to write a file walks to your desk and waits for your answer. A failed test makes the cat sweat; a usage limit puts it to sleep and Rescue takes over.
 **Every movement comes from the run ledger.** Nothing is shown that was not recorded, you approve or deny on the spot, and finished tasks can be replayed from the start.
 
-![Cat office: a cartoon office with sixteen cats, a speech bubble on the cat waiting for approval, a decision button, and the step list and log on the right](docs/images/office.webp)
+![Cat office: a cartoon office with sixteen cats. One stands in front of Neo, who holds a glowing book, and another waits at your desk. A decision button below, the step list and log on the right](docs/images/office.webp)
+
+![Dock walks back between the desks with an orb while Prompt waits for approval at your desk. Dock's own seat is empty, and a constellation rises from Neo's book](docs/images/office-walking.webp)
 
 ### Task screens
 
