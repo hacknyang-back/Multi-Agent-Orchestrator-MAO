@@ -143,10 +143,10 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.2.0) |
+| Suite | Result (v0.3.0) |
 |---|---|
-| Automated tests, SQLite | All 427 passed, 0 failed, 0 skipped (Ubuntu 22.04) |
-| Automated tests, PostgreSQL | Only the 165 tests touched by this change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
+| Automated tests, SQLite | All 432 passed, 0 failed, 0 skipped (Ubuntu 22.04) |
+| Automated tests, PostgreSQL | Not run for this version (storage is unchanged). For v0.2.0, only the 165 tests touched by that change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
 | External AI calls · real account sign-ins | **0** |
 
 Passing these tests is not a live-account pass. See [verification](docs/VERIFICATION.md) (Korean).
