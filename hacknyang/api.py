@@ -17,7 +17,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from . import audit, workflow
@@ -40,13 +40,14 @@ WEB = Path(__file__).parent / "web"
 ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
           # 고양이 사무실. 그 화면을 열 때만 내려받는다
           **{name: f"office/{name}" for name in ("office.js", "office-story.js", "office-paint.js", "office-parts.js", "office-walk.js", "office-walk-parts.js", "office.css",
-                                                 "office-1400.webp", "office-2336.webp", "office-cats.webp", "office-walk.webp", "office-jua.woff2")}}
+                                                 "office-1600.webp", "office-2760.webp", "office-cats.webp", "office-faces.webp", "office-walk.webp", "office-jua.woff2")}}
 
 
 class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")  # 경로·명령·마운트·모델 같은 임의 필드는 거절
 
 
+MAX_BODY = 4_000_000  # 로그인 전에도 본문은 먼저 읽힌다. 가장 큰 정상 요청(정책 미리 판정)보다 넉넉한 상한
 NO_NUL = r"^[^\x00]*$"  # PostgreSQL은 NUL을 저장하지 못한다. 어느 DB든 같은 입력만 받는다
 
 
@@ -58,6 +59,13 @@ class StartBody(Body):
     task: str = Field(min_length=1, max_length=4000, pattern=NO_NUL)
     live: bool = False  # 유료 API를 쓰겠다는 확인. 구독 워커에는 필요 없다
     worker: WorkerKey | None = None  # 적지 않으면 모의 워커(live면 유료 API)
+
+    @field_validator("task")
+    @classmethod
+    def said(cls, v):
+        if not v.strip():
+            raise ValueError("할 일을 적으세요")
+        return v
 
 
 class ResumeBody(Body):
@@ -147,6 +155,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             return JSONResponse({"detail": {"code": "bad_host", "message": "허용되지 않은 호스트 이름입니다"}}, 421)
         if b"%00" in request.scope["raw_path"] + request.scope["query_string"]:
             return JSONResponse({"detail": {"code": "bad_request", "message": "잘못된 주소입니다"}}, 400)
+        size = request.headers.get("content-length", "0")
+        if "transfer-encoding" in request.headers or not size.isdecimal() or len(size) > 7 or int(size) > MAX_BODY:
+            return JSONResponse({"detail": {"code": "too_large", "message": "요청이 너무 큽니다"}}, 413)
         r = await call_next(request)
         r.headers.update({
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",

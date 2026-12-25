@@ -178,3 +178,6 @@ def test_parse_review_never_invents_a_pass(tmp_path):
     assert ok["findings"][0]["line"] == 3 and ok["findings"][2]["note"] == "자유 문장"
     for bad in (None, "", "pass", "{깨진", '{"verdict": "approved"}', '["pass"]', '{"verdict": ["pass"]}'):
         assert parse_review(bad, tmp_path)["verdict"] == "unknown", bad
+    for bad in ("{" * 200_000, "{" * 200_000 + "}", '{"a":' * 50_000 + "1" + "}" * 50_000):  # 답 하나로 서버를 붙잡거나 멈추게 하지 못한다
+        t = time.process_time()
+        assert parse_review(bad, tmp_path)["verdict"] == "unknown" and time.process_time() - t < 0.5, bad[:20]

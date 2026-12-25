@@ -147,7 +147,7 @@ def office(server, chromium, **size):
     assert p.js("performance.getEntriesByType('resource').filter(r => r.name.includes('/office')).length") == 0, "열지 않으면 받지 않는다"
     p.js("document.querySelector('a.go').click()")
     p.see("지금은 모두 쉬고 있습니다")
-    p.until("document.querySelectorAll('.cats button').length === 16")
+    p.until("document.querySelectorAll('.cats button').length === 19")
     return p
 
 
@@ -283,7 +283,7 @@ def test_office_respects_reduced_motion_and_points_at_cats(server, chromium):
     p.goto(link(server))
     p.see("프로젝트")
     p.js("document.querySelector('a.go').click()")
-    p.until("document.querySelectorAll('.cats button').length === 16")
+    p.until("document.querySelectorAll('.cats button').length === 19")
     p.see("지금은 모두 쉬고 있습니다")
     assert p.js("[...document.querySelectorAll('.tools button')][0].getAttribute('aria-pressed')") == "true"
     server.new_task()
@@ -301,16 +301,16 @@ def test_office_respects_reduced_motion_and_points_at_cats(server, chromium):
     assert p.problems() == []
 
 
-# ── 걷는 냥이 ── 위치는 화면이 실제로 쓰는 값(paint.where)을 바탕 그림(2336×1752)의 점으로 바꿔 읽는다
+# ── 걷는 냥이 ── 위치는 화면이 실제로 쓰는 값(paint.where)을 그림 원본의 점으로 바꿔 읽는다. 화면에는 원본의 VIEW만 있다
 
 WALKERS = ("prompt", "dock", "cube", "scout", "loupe", "aegis")
 
 
 def watch(p):
     """20ms마다 여섯 냥이의 발 자리를 적어 둔다. P는 그림, AT(이름)은 [x, y], FAR(이름, 길목)은 거기까지의 거리."""
-    p.js("""import('/office-walk-parts.js').then(({ WALK }) => {
-      window.P = document.querySelector('.stage canvas').paint; window.NODE = WALK.node; window.TRACK = {};
-      window.AT = (id) => { const u = document.querySelector('.stage canvas').clientWidth / 2336, [x, , y] = P.where(id); return [x / u, y / u]; };
+    p.js("""Promise.all([import('/office-walk-parts.js'), import('/office-parts.js')]).then(([{ WALK }, { PARTS }]) => {
+      window.P = document.querySelector('.stage canvas').paint; window.NODE = WALK.node; window.VIEW = PARTS.view; window.TRACK = {};
+      window.AT = (id) => { const u = document.querySelector('.stage canvas').clientWidth / VIEW[2], [x, , y] = P.where(id); return [x / u + VIEW[0], y / u + VIEW[1]]; };
       window.FAR = (id, n) => Math.hypot(AT(id)[0] - NODE[n][0], AT(id)[1] - NODE[n][1]);
       window.SEAT = Object.fromEntries(%s.map((id) => [id, AT(id).join()]));
       clearInterval(window.EYE); window.EYE = setInterval(() => { for (const id in SEAT) (TRACK[id] ??= []).push(AT(id)); }, 20);
@@ -375,19 +375,20 @@ def test_a_cat_turns_around_on_the_way(server, chromium):
     """도중에 단계가 끝나거나 답을 받으면 있던 자리에서 돌아선다. 그림에 시키는 장면(acts)을 직접 넣어 때를 맞춘다."""
     p = office(server, chromium)
     watch(p)
+    p.js("P.free(false)")  # 산책하는 냥이가 끼어들지 않게
     work = "['job', 'dock', 't:implement', { st: 'work', label: '구현', title: 'x' }]"
     p.js(f"P.act([{work}, ['stream', 'dock', 't:implement', 1]])")
     p.until("FAR('dock', 'c') < 40")
     p.js("P.act([['job', 'dock', 't:implement', null, true]])")
     sits(p, "dock")
     assert not visited(p, "dock", "cross"), "네오에게 가지 않고 돌아섰다"
-    # 책상으로 가다가 답을 받으면 서류 없이 돌아선다. 네오 쪽에 있었으면 자리까지 되돌아가지 않고 바로 책상으로 간다
+    # 책상으로 가다가 답을 받으면 서류 없이 돌아선다. 네오 쪽에 있었으면 자리까지 되돌아가지 않고 갈림길에서 바로 책상으로 간다
     p.js(f"P.act([{work}, ['stream', 'dock', 't:implement', 1]])")
     reaches(p, "dock", "neo")
     p.js("TRACK.dock = []; P.act([['job', 'dock', 't:implement', { st: 'wait', label: '승인 요청', title: 'x' }], ['ask', 'r1', 'dock']])")
-    p.until("FAR('dock', 'door') < 40")
+    p.until("FAR('dock', 'gap') < 40")
     p.js(f"P.act([{work}, ['answer', 'r1', true]])")
-    assert not visited(p, "dock", "d")
+    assert visited(p, "dock", "d") and not visited(p, "dock", "c")
     sits(p, "dock")
     assert not visited(p, "dock", "moon") and leap(p, "dock") < 80
     # 잠깐 화면 밖으로 나갔다 와도 하던 심부름을 잊지 않는다
@@ -404,11 +405,36 @@ def test_a_cat_turns_around_on_the_way(server, chromium):
     assert p.problems() == []
 
 
+def out(p):
+    """지금 자리를 비운 냥이들"""
+    return p.js("Object.keys(SEAT).filter((id) => AT(id).join() !== SEAT[id])")
+
+
+@needs_browser
+def test_cats_stroll_only_while_the_office_rests(server, chromium):
+    """열린 작업이 없을 때만 책장에 다녀온다. 구슬도 말풍선도 없고, 목록에 산책이라고 적히며, 일이 들어오면 그친다."""
+    p = office(server, chromium)
+    watch(p)
+    p.until("Object.keys(SEAT).some((id) => ['shelf', 'shelf2'].some((n) => FAR(id, n) < 6))", 60)
+    assert p.js("[...document.querySelectorAll('.cats button')].filter(b => b.lastChild.textContent === '책장에 다녀오는 중').map(b => b.dataset.cat).sort().join()") == ",".join(sorted(out(p)))
+    assert p.js("Object.keys(SEAT).every((id) => P.doing(id).st === 'rest')") and not any(visited(p, who, "neo") for who in WALKERS), "일하러 가는 자리에는 가지 않는다"
+    shot(p, "stroll")
+    walked = p.js("Object.keys(SEAT).filter((id) => P.strolling(id))")
+    server.new_task()
+    p.see("프롬프트가 승인을 기다립니다")
+    reaches(p, "prompt", "moon")
+    p.until("Object.keys(SEAT).every((id) => id === 'prompt' || AT(id).join() === SEAT[id])", 40)
+    p.js("for (const id in TRACK) TRACK[id] = []")
+    time.sleep(9)  # 쉴 때라면 적어도 한 마리는 나섰을 시간
+    assert p.js("Object.entries(TRACK).every(([id, at]) => id === 'prompt' || at.every((x) => x.join() === SEAT[id]))"), "작업이 열려 있으면 걷는 냥이는 모두 일하는 중이다"
+    assert walked and p.js("document.body.textContent.includes('책장에 다녀오는 중')") is False and p.problems() == []
+
+
 @needs_browser
 def test_pointing_at_a_cat_away_from_its_seat(server, chromium):
     p = office(server, chromium)
     watch(p)
-    p.js("window.PAGE = ([x, y]) => { const r = document.querySelector('.stage canvas').getBoundingClientRect(), u = r.width / 2336; return [r.left + x * u, r.top + y * u]; }; 0")
+    p.js("window.PAGE = ([x, y]) => { const r = document.querySelector('.stage canvas').getBoundingClientRect(), u = r.width / VIEW[2]; return [r.left + (x - VIEW[0]) * u, r.top + (y - VIEW[1]) * u]; }; 0")
     x0, y0 = p.js("PAGE([AT('prompt')[0], AT('prompt')[1] - 90])")
     server.new_task()
     reaches(p, "prompt", "moon")
@@ -482,7 +508,7 @@ def test_office_files(server):
         r = server.http.get(f"/{f.name}")
         assert r.status_code == (404 if f.suffix == ".txt" else 200) and (r.status_code == 404 or r.content == f.read_bytes()), f.name
         assert server.http.get(f"/office/{f.name}").status_code == 404
-    kinds_ = {n: server.http.get(f"/{n}").headers["content-type"].split(";")[0] for n in ("office.js", "office.css", "office-1400.webp", "office-jua.woff2")}
-    assert kinds_["office.js"] in ("text/javascript", "application/javascript") and kinds_["office.css"] == "text/css" and kinds_["office-1400.webp"] == "image/webp" and kinds_["office-jua.woff2"] == "font/woff2"
+    kinds_ = {n: server.http.get(f"/{n}").headers["content-type"].split(";")[0] for n in ("office.js", "office.css", "office-1600.webp", "office-jua.woff2")}
+    assert kinds_["office.js"] in ("text/javascript", "application/javascript") and kinds_["office.css"] == "text/css" and kinds_["office-1600.webp"] == "image/webp" and kinds_["office-jua.woff2"] == "font/woff2"
     assert "OPEN FONT LICENSE" in (folder / "office-jua.LICENSE.txt").read_text().upper()
-    assert sum(f.stat().st_size for f in folder.iterdir() if "1400" not in f.name) < 1_900_000, "큰 화면에서 받는 크기"
+    assert sum(f.stat().st_size for f in folder.iterdir() if "1600" not in f.name) < 1_900_000, "큰 화면에서 받는 크기"

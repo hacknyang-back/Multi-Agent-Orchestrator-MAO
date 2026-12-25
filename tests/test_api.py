@@ -24,6 +24,14 @@ def ws_events(server, task, after_seq, stop_at=None, headers=None):
     return got
 
 
+def test_oversized_bodies_are_refused_before_login(server):
+    """본문은 로그인 확인보다 먼저 메모리에 올라간다. 크기를 먼저 본다."""
+    url = f"http://127.0.0.1:{server.port}/tasks"
+    assert httpx.post(url, content=b"x" * 4_000_001).status_code == 413
+    assert httpx.post(url, content=iter([b"x"])).status_code == 413, "길이를 밝히지 않은 요청"
+    assert httpx.post(url, content=b"x" * 1000).status_code in (401, 422)
+
+
 def test_http_requires_token(server):
     url = f"http://127.0.0.1:{server.port}"
     assert httpx.get(f"{url}/tasks/x").status_code == 401
@@ -56,7 +64,8 @@ def test_request_cannot_choose_paths_commands_or_models(server):
         r = server.http.post("/tasks", json={"target": "demo", "task": TASK, **extra})
         assert r.status_code == 422, extra
     assert server.http.post("/tasks", json={"target": "../../etc", "task": TASK}).status_code == 404
-    assert server.http.post("/tasks", json={"target": "demo", "task": ""}).status_code == 422
+    for blank in ("", " ", "\n\t "):  # 빈칸뿐인 요청은 커밋 제목을 지을 수 없어 마지막 단계에서야 멈췄다
+        assert server.http.post("/tasks", json={"target": "demo", "task": blank}).status_code == 422, repr(blank)
 
 
 def test_live_request_is_refused_not_downgraded(server):

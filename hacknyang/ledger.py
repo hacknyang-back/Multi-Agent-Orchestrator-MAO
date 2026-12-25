@@ -94,7 +94,8 @@ MIGRATIONS = [
 
 ACTIVE = ("queued", "running", "waiting_approval")
 TERMINAL = ("succeeded", "cancelled", "failed")
-_TOKEN = r"sk-ant-[A-Za-z0-9_\-]{8,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
+# 웹 토큰의 머리는 다음 eyJ 앞에서 멈춘다. 그러지 않으면 eyJ만 되풀이한 글에서 시간이 길이의 제곱으로 든다
+_TOKEN = r"sk-ant-[A-Za-z0-9_\-]{8,}|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}|eyJ(?:(?!eyJ)[A-Za-z0-9_\-])*+\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
 _BEGIN = r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
 # 줄 사이에 끼는 것: 줄바꿈, 들여쓰기, 주석, 따옴표, diff 표시. JSON 안에서 돌므로 문자열을 끝내는 맨 따옴표(")는 넣지 않는다
 _SEP = r"\\{1,2}[nrt]|\\(?:\\\\)?\"|[\s'#*/,;>|+\-→]"

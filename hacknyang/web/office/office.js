@@ -6,11 +6,13 @@ import { createPaint } from "/office-paint.js";
 
 const OLD = 10_000;  // 이보다 오래된 기록은 움직임 없이 결과만 보여 준다
 const MEANS = [
-  ["일을 맡김", "아르콘의 지휘봉에서 그 냥이에게 음표가 날아가고, 진행판의 쪽지가 그 칸으로 옮겨 갑니다."], ["승인 요청", "냥이가 내 책상 앞으로 와서 서류를 건넵니다. 승인하면 발도장이 찍혀 돌아가고, 거절하면 도장 없이 돌아갑니다. 아르콘, 액세스, 레스큐의 서류는 자리에서 날아옵니다."],
-  ["지식 구슬", "일을 맡은 냥이가 네오에게 가서 구슬을 받아 자리로 돌아옵니다. 구슬은 쪽지와 같은 색입니다. 네오의 별자리는 끝난 단계가 둘 늘 때마다 별이 하나씩, 다섯까지 이어집니다."],
+  ["일을 맡김", "아르콘의 지휘봉에서 그 냥이에게 음표가 날아가고, 진행판의 쪽지가 그 칸으로 옮겨 갑니다."], ["승인 요청", "냥이가 내 책상 앞으로 와서 서류를 건넵니다. 승인하면 발도장이 찍혀 돌아가고, 거절하면 도장 없이 돌아갑니다. 걷지 않는 냥이의 서류는 자리에서 날아옵니다."],
+  ["지식 구슬", "일을 맡은 냥이가 네오에게 가서 구슬을 받아 자리로 돌아옵니다. 구슬은 쪽지와 같은 색입니다."],
+  ["네오의 지식 그물", "네오의 머리 위에 뜬 점과 선입니다. 셋에서 시작해 끝난 단계가 하나 늘 때마다 점이 하나씩, 열다섯까지 켜집니다."],
   ["책상 앞에 섬", "승인을 기다리는 냥이입니다. 답을 받으면 자리로 돌아갑니다. 냥이가 아직 걷는 중이어도 바로 결정할 수 있습니다."],
   ["막힘", "시험이나 검사를 통과하지 못하면 땀을 흘리고, 쪽지에 빨간 느낌표가 붙습니다."], ["구독 한도", "눈을 감고 쉽니다. 다른 구독 워커가 이어받으면 서류가 레스큐에게 넘어갑니다."],
-  ["단계가 끝남", "그 냥이가 폴짝 뜁니다. 작업이 모두 끝나면 다 같이 뛰고 쪽지가 초록색이 됩니다."], ["기록과 관계없음", "숨쉬기, 눈 깜빡임, 꼬리, 네오의 책에서 나는 은은한 빛, 그리고 그림에 처음부터 있던 음표와 말풍선입니다."],
+  ["단계가 끝남", "그 냥이가 폴짝 뜁니다. 작업이 모두 끝나면 다 같이 뛰고 쪽지가 초록색이 됩니다."], ["책장에 다녀옴", "산책이고 일이 아닙니다. 열린 작업과 결정할 일이 하나도 없을 때만 나섭니다. 구슬도 말풍선도 없고, 새 일이 들어오면 돌아옵니다. 작업이 하나라도 열려 있으면 걷는 냥이는 모두 일하는 중입니다."],
+  ["기록과 관계없음", "숨쉬기, 눈 깜빡임, 꼬리, 네오의 책에서 나는 은은한 빛, 냥이를 가리키면 네오에게서 이어지는 하늘색 빛, 그리고 그림에 처음부터 있던 음표와 말풍선입니다."],
 ];
 
 /** 장면을 하나씩, 알아볼 수 있는 빠르기로 내보낸다. 엔진은 몇 밀리초 만에 여러 단계를 지나기도 한다. */
@@ -44,11 +46,11 @@ export function open(app, kit, past) {
 
   // ── 화면 뼈대 ──
   const canvas = el("canvas", { "aria-hidden": "true" }), tip = el("div", { className: "tip", hidden: true });
-  const picture = el("img", { width: 2336, height: 1752, alt: "위에서 비스듬히 본 만화 사무실. 고양이 16마리가 방마다 일하거나 쉬고, 가운데 단상에서 왕관을 쓴 고양이가 지휘합니다. 여섯은 일을 맡으면 빛나는 책을 든 네오에게 걸어가 구슬을 받아 오고, 승인을 기다릴 때는 내 책상 앞에 섭니다. 누가 무엇을 하는지는 아래 냥이 목록에 글로도 나옵니다." });
+  const picture = el("img", { width: 2760, height: 1610, alt: "위에서 비스듬히 본 만화 사무실. 고양이 20마리가 방마다 일하거나 쉬고, 가운데 단상에서 왕관을 쓴 고양이가 지휘합니다. 여섯은 일을 맡으면 별 모자를 쓰고 빛나는 책을 든 네오에게 걸어가 구슬을 받아 오고, 승인을 기다릴 때는 내 책상 앞에 섭니다. 누가 무엇을 하는지는 아래 냥이 목록에 글로도 나옵니다." });
   const stage = el("div", { className: "stage" }, picture, canvas, tip), pan = el("div", { className: "pan" }, stage), ask = el("div", { className: "asking", hidden: true });
   const status = el("p", { role: "status" }), tools = el("div", { className: "tools" }), chips = el("div", { className: "chips" }), job = el("div"), list = el("ol", { className: "stages" }), told = el("ol", { className: "told" }), again = el("div");
   const cats = el("ul", { className: "cats" }), box = el("dialog", { className: "deciding", "aria-label": "승인 요청" });
-  const paint = createPaint({ canvas, picture, atlasSrc: "/office-cats.webp", walkSrc: "/office-walk.webp", onPaint: place });
+  const paint = createPaint({ canvas, picture, atlasSrc: "/office-cats.webp", walkSrc: "/office-walk.webp", onPaint: place, onStroll: roster });
   const line = createLine((b, pace) => { paint.pace(pace); paint.act(b.acts, still); after(b); draw(); }, live, () => still);
   canvas.paint = paint;  // 시험이 냥이의 실제 위치를 묻는 곳
 
@@ -65,18 +67,22 @@ export function open(app, kit, past) {
   function draw() {
     if (over) return;
     if (!live) paint.count(asks.length, "승인");
-    paint.stars(Math.min(5, 1 + Math.floor([...steps.values()].flatMap(Object.values).filter((x) => x.st === "done").length / 2)));  // 지금 보여 준 단계 표에서 끝난 것만 센다
+    paint.net(3 + [...steps.values()].flatMap(Object.values).filter((x) => x.st === "done").length);  // 지금 보여 준 단계 표에서 끝난 것만 센다
     const now = steps.get(focus) ?? {};
     list.replaceChildren(...STAGES.map(([key, name]) => { const s = now[key], who = s && (s.who === "me" ? "나" : CATS[s.who]?.name); return el("li", { className: s?.st ?? "" }, el("span", {}, name), el("small", {}, [who, STAGE_WORD[s?.st]].filter(Boolean).join(", "))); }));
     const many = known.size > 1;
     told.replaceChildren(...log.slice(-7).reverse().map((b) => el("li", {}, el("time", {}, clock(new Date(b.ts).toISOString())), el("span", {}, b.text, many && b.task !== focus && known.has(b.task) && !b.text.includes(known.get(b.task).title) ? el("small", {}, ` ${clip(known.get(b.task).title, 24)}`) : ""))));
-    for (const b of cats.querySelectorAll("button")) { const text = doing(b.dataset.cat); b.dataset.st = paint.doing(b.dataset.cat).st; if (b.lastChild.textContent !== text) b.lastChild.textContent = text; }
+    paint.free(live && !line.left && !asks.length && [...known.values()].every((t) => kit.TERMINAL.includes(t.state)));  // 열린 작업이 없고 보여 줄 장면도 남지 않았을 때만 산책한다
+    roster();
     if (!live) status.textContent = `${line.left ? "지난 기록을 다시 보여 줍니다. 지금 일어나는 일이 아닙니다." : "여기까지가 이 작업의 기록입니다."}`;
     place();
   }
+  function roster() {
+    for (const b of cats.querySelectorAll("button")) { const text = doing(b.dataset.cat); b.dataset.st = paint.doing(b.dataset.cat).st; if (b.lastChild.textContent !== text) b.lastChild.textContent = text; }
+  }
   function doing(id) {
     const { jobs } = paint.doing(id), j = jobs[0];
-    if (!j) return CATS[id].idle;
+    if (!j) return paint.strolling(id) ? "책장에 다녀오는 중" : CATS[id].idle;
     const text = j.st === "limit" ? `구독 한도에 걸려 쉬는 중${j.until ? `, ${clock(j.until)}에 풀림` : ""}` : j.doing ?? `${j.label}하는 중`;
     return jobs.length > 1 ? `${text} (다른 일 ${jobs.length - 1}건)` : text;
   }
@@ -202,12 +208,14 @@ export function open(app, kit, past) {
   }
 
   // ── 시작 ──
+  /** 냥이 소개의 얼굴. office-faces.webp 한 장에 냥이 표의 차례대로 가로 다섯씩 들어 있다 */
+  function face(i) { const f = el("i", { className: "face", "aria-hidden": "true" }); f.style.backgroundPosition = `${i % 5 * 25}% ${Math.floor(i / 5) * 100 / 3}%`; return f; }
   async function start() {
     let css = document.querySelector('link[href="/office.css"]');
     if (!css) { css = el("link", { rel: "stylesheet", href: "/office.css" }); const ready = new Promise((ok) => { css.onload = css.onerror = ok; }); document.head.append(css); await ready; }
     if (over) return;
     document.body.classList.add("in-office");
-    cats.append(...Object.entries(CATS).map(([id, c]) => el("li", {}, button([el("canvas", { width: 224, height: 224, "aria-hidden": "true" }), el("strong", {}, c.name), el("small", {}, `${c.code}, ${c.job}`), el("em", {}, c.idle)], () => find(id), { "data-cat": id, className: c.core ? "core" : "" }))));
+    cats.append(...Object.entries(CATS).map(([id, c], i) => el("li", {}, button([face(i), el("strong", {}, c.name), el("small", {}, `${c.code}, ${c.job}`), el("em", {}, c.idle)], () => find(id), { "data-cat": id, className: c.core ? "core" : "" }))));
     if (past) {
       const [t] = past;
       focus = t.id; known.set(t.id, { ...t, title: clip(t.prompt, 60) });
@@ -221,9 +229,8 @@ export function open(app, kit, past) {
       el("details", {}, el("summary", {}, "움직임의 뜻"), el("dl", {}, MEANS.flatMap(([a, b]) => [el("dt", {}, a), el("dd", {}, b)])))), box);
     await Promise.race([document.fonts.load("20px Jua", "가"), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});  // 글꼴이 없어도 사무실은 연다
     paint.quiet(still);
-    await paint.start(stage.clientWidth * Math.min(2, devicePixelRatio || 1) > 1800 ? "/office-2336.webp" : "/office-1400.webp");
+    await paint.start(stage.clientWidth * Math.min(2, devicePixelRatio || 1) > 1900 ? "/office-2760.webp" : "/office-1600.webp");
     if (over) return;
-    for (const b of cats.querySelectorAll("button")) paint.face(b.dataset.cat, b.firstChild);
     pan.scrollLeft = paint.where("archon")[0] - pan.clientWidth / 2;
     document.addEventListener("visibilitychange", hidden);
     if (live) connect(); else replay();

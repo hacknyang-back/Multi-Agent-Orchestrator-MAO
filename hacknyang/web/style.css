@@ -34,8 +34,7 @@ form .row { margin-top: .75rem; }
 /* 지휘석: 지금 상황 한 문장. 이 제품에서 유일하게 검정과 금색을 크게 쓰는 곳 */
 .band { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem 1.25rem; align-items: center; padding: 1rem 1.5rem 1rem .75rem;
   background: var(--night); color: #fff; border: 4px double var(--gold-line); border-radius: var(--hn-r-btn); }
-.archon { width: 12.5rem; aspect-ratio: 404 / 290; background: url(/archon.webp) center / contain no-repeat;
-  mask: linear-gradient(90deg, transparent, #000 12% 88%, transparent), linear-gradient(transparent, #000 10% 84%, transparent); mask-composite: intersect; }
+.archon { width: 11.5rem; aspect-ratio: 404 / 290; margin-left: .75rem; background: url(/archon.webp) center / cover; border: 2px solid var(--gold-line); border-radius: var(--hn-r-btn); }
 .band .say { display: grid; gap: .5rem; }
 .band :is(h1, h2) { margin: 0; font-size: 1.5rem; line-height: 1.35; text-wrap: balance; }
 .band p { color: var(--silver); }
