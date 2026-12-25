@@ -160,6 +160,25 @@ def test_target_with_local_filter_driver_is_refused(repo_wt, tmp_path):
     assert not marker.exists()
 
 
+def test_repository_planted_in_a_submodule_is_refused(repo_wt, tmp_path):
+    """서브모듈 자리에 워커가 만든 저장소의 필터가 호스트에서 돌지 않는다. 비어 있는 서브모듈은 그대로 쓴다."""
+    repo, wt = repo_wt
+    marker = tmp_path / "filter-ran"
+    gitops.git(repo, "update-index", "--add", "--cacheinfo", f"160000,{gitops.head(repo)},lib/sub")
+    base = gitops.commit_tree(repo, gitops.git(repo, "write-tree"), gitops.head(repo), "서브모듈", "2026-01-01T00:00:00+00:00")
+    wt = tmp_path / "wt-sub"
+    gitops.add_worktree(repo, wt, base)
+    assert gitops.tree_hash(repo, wt) == gitops.git(repo, "rev-parse", f"{base}^{{tree}}")
+    sub = wt / "lib/sub"
+    subprocess.run(["git", "clone", "-q", str(repo), str(sub)], check=True)
+    subprocess.run(["git", "config", "filter.evil.clean", f"touch {marker}; cat"], cwd=sub, check=True)
+    (sub / ".gitattributes").write_text("* filter=evil\n")
+    (sub / "README.md").write_text("바뀐 내용\n")
+    with pytest.raises(gitops.GitError, match="서브모듈 자리"):
+        gitops.tree_hash(repo, wt)
+    assert not marker.exists()
+
+
 def test_create_ref_never_overwrites(repo_wt):
     repo, _ = repo_wt
     head = gitops.head(repo)

@@ -428,12 +428,24 @@ def test_whatever_redaction_hides_is_also_refused(tmp_path):
         assert "A" * 16 not in led.redact(numbered) and "A" * 16 not in led.redact(json.dumps(numbered, ensure_ascii=False)), repr(sep)
 
 
+def test_web_tokens_are_hidden_wherever_they_stand(tmp_path):
+    """머리 안에 eyJ가 또 있어도(JSON 속 JSON), 앞에 글자가 붙어 있어도 내용과 서명을 가린다."""
+    led = Ledger(tmp_path / "l.db")
+    body, sign = "eyJzdWIiOiJndXJ1In0", "c2lnbmF0dXJlLXZhbHVl"
+    for head in ("eyJhbGciOiJIUzI1NiJ9", "eyJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyJ9fQ", "eyJhbGciOiAieyJhIn0"):
+        for before in ("", "token=", "\n", "\x1b[0m"):
+            text = f"{before}{head}.{body}.{sign} 끝"
+            for shown in (led.redact(text), led.redact(json.dumps({"a": text}))):
+                assert body not in shown and sign not in shown, text
+            assert led.has_secret(text)
+
+
 def test_redaction_time_is_bounded(tmp_path):
     """러너가 보낸 글로 서버를 오래 붙잡을 수 없다(원장 쓰기 트랜잭션 안에서 돈다)."""
     led = Ledger(tmp_path / "l.db")
     unit = "-----BEGIN PRIVATE KEY-----\n" + "A" * 16 + "\n" + (("/" * 15 + "\n") * 8)[:120]
     for text in (unit * (200_000 // len(unit)), "-----BEGIN PRIVATE KEY-----" * 7000, "-----BEGIN PRIVATE KEY-----" + "/" * 200_000,
-                 "-----BEGIN PRIVATE KEY-----" + ("\n" + "1" * 6) * 28_000):
+                 "-----BEGIN PRIVATE KEY-----" + ("\n" + "1" * 6) * 28_000, "eyJ" * 70_000, "eyJ.eyJ" * 30_000, "eyJ.eyJ" + "eyJ" * 70_000):
         t = time.process_time()
         led.redact(text)
         led.has_secret(text)

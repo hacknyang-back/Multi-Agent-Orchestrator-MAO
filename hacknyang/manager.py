@@ -73,14 +73,14 @@ class Stale(Exception):
 
 def parse_review(text, root) -> dict:
     """리뷰어의 답에서 판정을 꺼낸다. 형식이 어긋나면 통과로 보지 않고 미확인으로 둔다."""
-    m = re.search(r"\{.*\}", text or "", re.S)
+    text = text or ""
     try:
-        d = json.loads(m.group()) if m else {}
-    except ValueError:
+        d = json.loads(text[text.find("{"):text.rfind("}") + 1] or "{}")  # 정규식으로 찾으면 '{'만 늘어놓은 답에서 시간이 제곱으로 든다
+    except (ValueError, RecursionError):  # 너무 깊이 겹친 답도 형식이 어긋난 것이다
         d = {}
     if not isinstance(d, dict) or d.get("verdict") not in ("pass", "changes"):
         return {"verdict": "unknown", "findings": [], "unverified": ["리뷰 답변이 정해진 형식이 아닙니다"],
-                "summary": str(text or "")[:1000]}
+                "summary": text[:1000]}
 
     def items(key):
         return d[key][:50] if isinstance(d.get(key), list) else []

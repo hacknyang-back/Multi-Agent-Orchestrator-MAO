@@ -80,10 +80,23 @@ def _no_filters(repo):
         raise GitError(f"대상 저장소에 Git 필터 드라이버가 설정되어 있어 중단합니다: {found.split()[0]}")
 
 
+def _no_nested(repo, wt: list[str], worktree: Path):
+    """서브모듈 자리에 .git이 있으면 작업 폴더를 다루지 않는다.
+
+    git add는 서브모듈마다 그 안에서 git status를 따로 돌리고, 그때는 그 안의 .git 설정을 따른다. 엔진은 작업 폴더에 서브모듈을
+    받지 않으므로 거기에 .git이 있다면 워커가 만든 것이고, 그 설정에 적힌 필터 프로그램이 호스트에서 실행된다.
+    """
+    for row in git(repo, *wt, "ls-tree", "-r", "-z", "HEAD", raw=True).split("\0"):
+        meta, _, path = row.partition("\t")
+        if meta.startswith("160000 ") and os.path.lexists(worktree / path / ".git"):
+            raise GitError(f"서브모듈 자리({path})에 Git 저장소가 생겨 중단합니다")
+
+
 def tree_hash(repo, worktree: Path) -> str:
     """작업 폴더 내용의 Git tree SHA. 시험·승인·커밋을 이 값 하나에 묶는다(.gitignore 대상은 제외)."""
     _no_filters(repo)
     wt = _wt(repo, worktree)
+    _no_nested(repo, wt, worktree)
     with tempfile.TemporaryDirectory() as tmp:
         env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
         git(repo, *wt, "read-tree", "HEAD", env=env)
