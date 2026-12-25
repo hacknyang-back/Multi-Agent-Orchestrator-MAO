@@ -40,7 +40,7 @@ WEB = Path(__file__).parent / "web"
 ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
           # 고양이 사무실. 그 화면을 열 때만 내려받는다
           **{name: f"office/{name}" for name in ("office.js", "office-story.js", "office-paint.js", "office-parts.js", "office-walk.js", "office-walk-parts.js", "office.css",
-                                                 "office-1400.webp", "office-2336.webp", "office-cats.webp", "office-walk.webp", "office-jua.woff2")}}
+                                                 "office-1600.webp", "office-2760.webp", "office-cats.webp", "office-faces.webp", "office-walk.webp", "office-jua.woff2")}}
 
 
 class Body(BaseModel):

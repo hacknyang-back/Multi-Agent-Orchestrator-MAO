@@ -15,16 +15,19 @@ export const CATS = {
   scout: { part: "scout", walks: true, name: "스카우트", code: "KSC", job: "시험", idle: "일을 기다리는 중" },
   aegis: { part: "aegis", walks: true, name: "이지스", code: "FAC", job: "정책 검사", idle: "높은 곳에서 지켜보는 중" },
   loupe: { part: "loupe", walks: true, name: "루페", code: "DFC", job: "코드 리뷰", idle: "일을 기다리는 중" },
-  sentinel: { part: "white", name: "센티넬", code: "SOC", job: "요구사항 검증", idle: "서류 읽는 중" },
+  sentinel: { part: "sentinel", name: "센티넬", code: "SOC", job: "요구사항 검증", idle: "레이더 들여다보는 중" },
   vault: { part: "gold", name: "볼트", code: "PVC", job: "커밋과 태그 보관", idle: "보관함 살펴보는 중" },
   snap: { part: "camera", name: "스냅", code: "SCC", job: "검증 증거 남기기", idle: "사진 찍을 거리 찾는 중" },
-  atlas: { part: "phone", name: "아틀라스", code: "ITOC", job: "새 요청 받기", idle: "전화 받는 중" },
-  access: { part: "wave", name: "액세스", code: "TAC", job: "원격 빌드", idle: "반갑다고 손 흔드는 중" },
-  maestro: { part: "towerL", name: "마에스트로", code: "DBOC", job: "대기조", idle: "캣타워에서 낮잠", nap: true },
-  trace: { part: "rug", name: "트레이스", code: "MFC", job: "대기조", idle: "러그에서 낮잠", nap: true },
+  atlas: { part: "atlas", name: "아틀라스", code: "ITOC", job: "새 요청 받기", idle: "전화 받는 중" },
+  access: { part: "access", name: "액세스", code: "TAC", job: "원격 빌드", idle: "일을 기다리는 중" },
+  maestro: { part: "maestro", name: "마에스트로", code: "DBOC", job: "대기조", idle: "러그에서 쉬는 중" },
+  trace: { part: "trace", name: "트레이스", code: "MFC", job: "대기조", idle: "의자에서 쉬는 중" },
+  prism: { part: "prism", name: "프리즘", code: "SAC", job: "대기조", idle: "모니터 보는 중" },
+  flow: { part: "flow", name: "플로우", code: "WFC", job: "대기조", idle: "흐름도 그리는 중" },
+  noah: { part: "noah", name: "노아", code: "DRC", job: "제품 준비 중", idle: "서버 옆에서 쉬는 중" },
 };
-/** 걷는 냥이가 지금 갈 곳. st는 가장 급한 일의 상태, fresh는 새로 맡은 일의 구슬을 아직 받지 않았는가 */
-export const goal = (st, fresh) => st === "wait" ? "moon" : fresh ? "neo" : "home";
+/** 걷는 냥이가 지금 갈 곳. st는 가장 급한 일의 상태, fresh는 새로 맡은 일의 구슬을 아직 받지 않았는가, free는 쉬는 사무실에서 책을 보러 나섰는가. 일이 언제나 먼저다 */
+export const goal = (st, fresh, free) => st === "wait" ? "moon" : fresh ? "neo" : free && st === "rest" ? "shelf" : "home";
 const HOME = { design: "neo", test: "scout", policy: "aegis", code_review: "loupe", req_review: "sentinel", judge: "archon", plan: "archon", final: "archon", commit: "vault", remote: "access" };
 /** 구현은 작업마다 돌아가며 맡는다. 만든 차례(order)로 고르므로 다시 열어도, 다시 재생해도 같은 냥이다. */
 const BUILDERS = ["prompt", "dock", "cube"];
