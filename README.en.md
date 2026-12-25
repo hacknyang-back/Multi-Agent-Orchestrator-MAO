@@ -1,11 +1,11 @@
 <div align="center">
-  <img src="docs/images/hero.webp" width="820" alt="Archon, the official HackNyang MAO mascot: a white robot cat with a gold crown and a conductor's baton">
+  <img src="docs/images/hero.webp" width="820" alt="Archon, the official HackNyang MAO mascot: a tuxedo cat with a gold crown and a conductor's baton on a red podium">
   <h1>HackNyang MAO</h1>
   <p><strong>Multi-Agent Orchestrator · Archon</strong></p>
   <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
   <p><a href="README.md">한국어</a> · English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.3.0-d4af37" alt="version 0.3.0">
+    <img src="https://img.shields.io/badge/version-0.4.0-d4af37" alt="version 0.4.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
@@ -37,12 +37,12 @@ The browser and the terminal client (`hnctl`) work on the same tasks.
 
 ### The cat office
 
-Sixteen cats show what is happening right now. Archon conducts, the cat in charge gets up and fetches a knowledge orb from Neo, and a cat that wants to write a file walks to your desk and waits for your answer. A failed test makes the cat sweat; a usage limit puts it to sleep and Rescue takes over.
-**Every movement comes from the run ledger.** Nothing is shown that was not recorded, you approve or deny on the spot, and finished tasks can be replayed from the start.
+The HackNyang cats show what is happening right now, in the same office as on the [HackNyang home page](https://hacknyang-back.github.io). Archon conducts, the cat in charge gets up and fetches a knowledge orb from Neo, and a cat that wants to write a file walks to your desk and waits for your answer. A failed test makes the cat sweat; a usage limit puts it to sleep and Rescue takes over.
+**Every movement comes from the run ledger.** Nothing is shown that was not recorded, you approve or deny on the spot, and finished tasks can be replayed from the start. When no task is open, the cats sometimes stroll to the bookshelf: no orb, no speech bubble, and the cat list says it is only a stroll.
 
-![Cat office: a cartoon office with sixteen cats. One stands in front of Neo, who holds a glowing book, and another waits at your desk. A decision button below, the step list and log on the right](docs/images/office.webp)
+![Cat office: a cartoon office with eight rooms and twenty cats. Dock receives an orb from Neo, who wears a star hat, and Prompt waits at your desk. A decision button at the lower left, the step list and log on the right](docs/images/office.webp)
 
-![Dock walks back between the desks with an orb while Prompt waits for approval at your desk. Dock's own seat is empty, and a constellation rises from Neo's book](docs/images/office-walking.webp)
+![Dock, seen from behind, carries an orb back to its seat while Prompt waits for approval at your desk. A web of knowledge glows above Neo and the book](docs/images/office-walking.webp)
 
 ### Task screens
 
@@ -143,9 +143,9 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.3.0) |
+| Suite | Result (v0.4.0) |
 |---|---|
-| Automated tests, SQLite | All 432 passed, 0 failed, 0 skipped (Ubuntu 22.04) |
+| Automated tests, SQLite | 434 of 436 passed. The other 2 (sandbox memory and process limits) could not be checked: the cloud machine does not allow setting those limits (Ubuntu 24.04) |
 | Automated tests, PostgreSQL | Not run for this version (storage is unchanged). For v0.2.0, only the 165 tests touched by that change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
 | External AI calls · real account sign-ins | **0** |
 

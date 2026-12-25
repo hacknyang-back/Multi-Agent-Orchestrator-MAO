@@ -6,7 +6,7 @@
 - **그림**: HackNyang 고양이 캐릭터와 로고, 고양이 사무실의 그림. 이 저장소에서는 아래 파일과, 같은 고양이가 나오는 `docs/images/`의 그림과 화면 캡처입니다.
   - `MAO.png`
   - `hacknyang/web/archon.webp`, `hacknyang/web/crest.png`
-  - `hacknyang/web/office/`의 `.webp` 그림 네 장. 그림을 움직이는 코드(`.js`)는 Apache-2.0입니다.
+  - `hacknyang/web/office/`의 `.webp` 그림 다섯 장. 그림을 움직이는 코드(`.js`)는 Apache-2.0입니다.
 
 ## 묻지 않고 해도 되는 것
 

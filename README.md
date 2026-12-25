@@ -1,11 +1,11 @@
 <div align="center">
-  <img src="docs/images/hero.webp" width="820" alt="HackNyang MAO 공식 마스코트 아르콘(Archon): 금색 왕관을 쓰고 지휘봉을 든 흰 고양이 로봇">
+  <img src="docs/images/hero.webp" width="820" alt="HackNyang MAO 공식 마스코트 아르콘(Archon): 금색 왕관을 쓰고 지휘봉을 든 턱시도 고양이가 사무실의 빨간 단상에 서 있다">
   <h1>HackNyang MAO</h1>
   <p><strong>Multi-Agent Orchestrator · Archon(아르콘)</strong></p>
   <p>AI 에이전트가 설계하고, 고치고, 검토합니다. <b>무엇을 바꿀지는 사람이 결정합니다.</b></p>
   <p>한국어 · <a href="README.en.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.3.0-d4af37" alt="버전 0.3.0">
+    <img src="https://img.shields.io/badge/version-0.4.0-d4af37" alt="버전 0.4.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="루프백 전용">
@@ -37,12 +37,12 @@
 
 ### 고양이 사무실
 
-지금 무슨 일이 벌어지는지 냥이 16마리가 보여 줍니다. 아르콘이 지휘봉을 흔들면 맡은 냥이가 일어나 네오에게서 지식 구슬을 받아 오고, 파일을 쓰려면 내 책상 앞으로 와서 답을 기다립니다. 시험이 실패하면 땀을 흘리고, 구독 한도에 걸리면 잠들고 레스큐가 이어받습니다.
-**움직임은 모두 실행 원장의 기록에서 나옵니다.** 기록에 없는 일은 보여 주지 않고, 승인과 거절도 그 자리에서 합니다. 끝난 작업은 처음부터 다시 볼 수 있습니다.
+지금 무슨 일이 벌어지는지 HackNyang 냥이들이 보여 줍니다. [홈페이지](https://hacknyang-back.github.io)의 첫 화면과 같은 사무실, 같은 냥이입니다. 아르콘이 지휘봉을 흔들면 맡은 냥이가 일어나 네오에게서 지식 구슬을 받아 오고, 파일을 쓰려면 내 책상 앞으로 와서 답을 기다립니다. 시험이 실패하면 땀을 흘리고, 구독 한도에 걸리면 잠들고 레스큐가 이어받습니다.
+**움직임은 모두 실행 원장의 기록에서 나옵니다.** 기록에 없는 일은 보여 주지 않고, 승인과 거절도 그 자리에서 합니다. 끝난 작업은 처음부터 다시 볼 수 있습니다. 진행 중인 작업이 하나도 없을 때는 냥이들이 가끔 책장에 다녀옵니다. 그때는 구슬도 말풍선도 없고, 냥이 목록에도 "책장에 다녀오는 중"이라고 적습니다.
 
-![고양이 사무실: 고양이 16마리가 있는 사무실 그림. 한 냥이는 책을 든 네오 앞에, 다른 냥이는 내 책상 앞에 서 있다. 아래에 결정 단추, 오른쪽에 단계별 진행과 기록](docs/images/office.webp)
+![고양이 사무실: 방 여덟 개에 고양이 20마리가 있는 사무실 그림. 독은 별 모자를 쓴 네오 앞에서 구슬을 받고, 프롬프트는 내 책상 앞에 서 있다. 왼쪽 아래에 결정 단추, 오른쪽에 단계별 진행과 기록](docs/images/office.webp)
 
-![구슬을 들고 책상 사이를 지나 자리로 돌아가는 독과, 내 책상 앞에서 승인을 기다리는 프롬프트. 독의 자리는 비어 있고 네오의 책에서 별자리가 떠오른다](docs/images/office-walking.webp)
+![구슬을 들고 자리로 돌아가는 독의 뒷모습과, 내 책상 앞에서 승인을 기다리는 프롬프트. 책을 든 네오의 머리 위에 지식 그물이 떠 있다](docs/images/office-walking.webp)
 
 ### 작업 화면
 
@@ -147,9 +147,9 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 검증과 한계
 
-| 시험 | 결과 (v0.3.0) |
+| 시험 | 결과 (v0.4.0) |
 |---|---|
-| 자동 시험, SQLite | 432개 모두 통과, 실패 0, 건너뜀 0 (Ubuntu 22.04) |
+| 자동 시험, SQLite | 436개 중 434개 통과. 남은 2개(샌드박스의 메모리·프로세스 상한)는 시험한 클라우드가 상한을 거는 기능을 내주지 않아 확인하지 못했다 (Ubuntu 24.04) |
 | 자동 시험, PostgreSQL | 이 판은 돌리지 않음(저장하는 쪽은 바뀌지 않음). v0.2.0에서는 바뀐 곳에 닿는 165개만 돌려 161개 통과, 2개 건너뜀, 2개는 시험 환경 문제로 실패([자세히](docs/VERIFICATION.md#판정)) |
 | 외부 AI 호출 · 실제 계정 로그인 | **0회** |
 
