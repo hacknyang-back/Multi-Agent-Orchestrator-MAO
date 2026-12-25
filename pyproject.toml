@@ -2,6 +2,8 @@
 name = "hacknyang-orchestrator"
 version = "0.3.0"
 description = "HackNyang MAO Archon — 로컬 다중 에이전트 실행 엔진"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = [
     "langgraph==1.3.5",
@@ -31,7 +33,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

@@ -175,5 +175,6 @@ claude setup-token                 # Claude Code가 설치되어 있어야 합�
 
 ## 라이선스와 브랜드
 
-- **라이선스는 아직 정하지 않았습니다.** 별도 허가가 없으면 모든 권리는 저작자에게 있습니다. `hacknyang/web/sf/`의 HackNyang Shared Foundation 파일은 [Apache-2.0](hacknyang/web/sf/LICENSE)입니다([NOTICE](hacknyang/web/sf/NOTICE)). 사무실 화면의 글꼴 주아(Jua)는 [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt)이며 쓰는 글자만 담았습니다.
+- **[Apache License 2.0](LICENSE)입니다.** 누구나 무료로 쓰고, 고치고, 나눠 줄 수 있습니다. 나눠 줄 때는 `LICENSE`와 [NOTICE](NOTICE)를 함께 넣고, 고친 파일에는 고쳤다고 적어 주세요. HackNyang 이름과 고양이 그림은 이 라이선스에 들어 있지 않습니다([이름과 그림](BRAND.md)).
+- **다른 사람의 부품은 자기 라이선스를 그대로 따릅니다**([NOTICE](NOTICE)). `hacknyang/web/sf/`의 HackNyang Shared Foundation 파일은 [Apache-2.0](hacknyang/web/sf/LICENSE)입니다([NOTICE](hacknyang/web/sf/NOTICE)). 사무실 화면의 글꼴 주아(Jua)는 [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt)이며 쓰는 글자만 담았습니다.
 - **아르콘(Archon)** 은 HackNyang MAO의 공식 마스코트이며, [`MAO.png`](MAO.png)가 공식 브랜드 이미지입니다.

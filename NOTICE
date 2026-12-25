@@ -1,0 +1,28 @@
+HackNyang MAO (Multi-Agent Orchestrator)
+Copyright 2026 HackNyang
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The HackNyang name, the product and character names and the HackNyang cat artwork
+are not licensed under the Apache License. See BRAND.md.
+
+Third-party components in this repository keep their own licenses:
+
+- HackNyang Shared Foundation (HSF) 1.0.0 - Apache License 2.0
+    Source: github.com/hacknyang-back/Shared-Foundation-HSF
+    File:   hacknyang/web/sf/hn-tokens.css (unmodified; hash in hacknyang/web/sf/SOURCE.txt)
+    License text: hacknyang/web/sf/LICENSE; its own notice: hacknyang/web/sf/NOTICE
+
+- Jua (office screen font, subset) - SIL Open Font License 1.1
+    Copyright 2018 The BM JUA Project Authors
+    File:   hacknyang/web/office/office-jua.woff2 (only the characters in use, converted to WOFF2)
+    License text: hacknyang/web/office/office-jua.LICENSE.txt
+
+Not in this repository. bootstrap.sh installs them from PyPI (versions in uv.lock), or
+the user installs them, and they keep their own terms:
+
+- LangGraph, FastAPI, Uvicorn, websockets, HTTPX, PyJWT, aiosqlite and the packages
+  they use: MIT, BSD, Apache-2.0, PSF, MPL-2.0 (certifi, meteorjson)
+- claude-agent-sdk, with the Claude Code program inside it: Anthropic's Commercial Terms
+- psycopg, psycopg-pool, psycopg-binary: LGPL-3.0, only with the optional "postgres" extra
+- Claude Code CLI, Codex CLI, bubblewrap, systemd, git: run as separate programs

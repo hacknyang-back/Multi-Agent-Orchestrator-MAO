@@ -163,5 +163,6 @@ The detailed documents are in Korean: [guide](docs/GUIDE.md) · [architecture](d
 
 ## License and brand
 
-- **No project license has been chosen yet**; all rights are reserved unless permission is given. The HackNyang Shared Foundation files under `hacknyang/web/sf/` are [Apache-2.0](hacknyang/web/sf/LICENSE) ([NOTICE](hacknyang/web/sf/NOTICE)). The office screen uses a subset of the Jua font under the [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt).
+- **[Apache License 2.0](LICENSE).** Free to use, change and share. When you share it, include `LICENSE` and [NOTICE](NOTICE) and say which files you changed. The HackNyang name and the cat artwork are not part of this license ([BRAND.md](BRAND.md), Korean).
+- **Third-party parts keep their own licenses** ([NOTICE](NOTICE)). The HackNyang Shared Foundation files under `hacknyang/web/sf/` are [Apache-2.0](hacknyang/web/sf/LICENSE) ([NOTICE](hacknyang/web/sf/NOTICE)). The office screen uses a subset of the Jua font under the [SIL OFL 1.1](hacknyang/web/office/office-jua.LICENSE.txt).
 - **Archon** is the official mascot of HackNyang MAO; [`MAO.png`](MAO.png) is the official brand image.
