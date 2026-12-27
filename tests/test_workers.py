@@ -345,6 +345,31 @@ def test_codex_rework_counts_once_and_handover_remembers_denials(plan):
     assert TASK in said and "NOTES.md: 선택 파일 제외" in said and "한 번 더" in said, "새로 맡은 워커도 앞 회차의 거부를 안다"
 
 
+def test_only_a_lost_talk_that_wrote_nothing_is_started_over(engine, tmp_path):  # noqa: F811
+    """새 세션으로 다시 묻는 것은 잃을 것이 없을 때뿐이다. 모르거나, 남은 대화가 있거나, 파일을 쓰려 한 적이 있으면 묻지 않는다."""
+    m, w = engine, WORKERS["claude"]
+    lost = lambda step="design": m._unspoken("t1", step, "s1", w)  # noqa: E731
+    assert not lost(), "시작한 기록이 없다"
+    m.led.event("t1", "agent", "started", {"session_id": "s1"}, "design")
+    assert lost(), "시작했다는 말뿐"
+    m.led.event("t1", "agent", "tool_result", {}, "design")
+    assert lost(), "읽기만 했고 대화 파일이 없다"
+    home = m.cfg.data / "sessions" / "t1" / "projects"
+    home.mkdir(parents=True)
+    f = home / "s1.jsonl"
+    f.write_text('{"type":"queue-operation"}\n')
+    assert lost()
+    f.write_text('{"type":"queue-operation"}\n{"type":"user","message":"x"}\n')
+    assert not lost(), "남은 대화가 있다"
+    f.unlink()
+    f.symlink_to(tmp_path / "nowhere")
+    assert not lost(), "링크는 따라가지 않고, 확인하지 못한 것은 있다고 본다"
+    f.unlink()
+    with m.led.tx() as db:
+        db.execute("INSERT INTO approvals(id,task_id,attempt,kind,step,subject,input_hash,summary,state,created_at) VALUES('w1','t1',1,'tool','design','a.py','x','{}','approved','')")
+    assert not lost(), "파일을 쓰려 한 적이 있다"
+
+
 def test_taking_over_tells_only_denials_that_still_stand(engine):
     """승인해 다시 쓴 파일은 거부로 전하지 않는다. 자기 옛 세션으로 돌아온 워커에게도 그 뒤의 거부를 알린다."""
     m = engine

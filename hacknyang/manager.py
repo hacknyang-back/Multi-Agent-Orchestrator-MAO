@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import uuid
 from collections import defaultdict
@@ -985,20 +986,39 @@ class Manager:
                     continue
 
     def _unspoken(self, task_id, step, session_id, w: Worker) -> bool:
-        """시작했다는 말만 남기고 죽은 Claude 세션인가. CLI가 대화를 파일에 쓰기 전에 죽었을 수 있어 이어 쓰면 '대화 없음'으로 멈춘다.
+        """이어 쓸 대화를 남기지 못하고 죽은 Claude 세션인가. CLI가 대화를 파일에 쓰기 전에 죽으면 이어 쓰려 해도 '대화 없음'으로 거듭 멈춘다.
 
-        원장에 이 세션이 한 일이 하나도 없으므로 새 세션으로 처음부터 물어도 잃는 것이 없다. 한마디라도 있으면 새 세션으로 덮지 않는다.
+        시작했다는 말뿐이면 새 세션으로 처음부터 물어도 잃는 것이 없다. 읽기만 하다 죽었고 남은 대화 파일도 비었으면 마찬가지다.
+        이 단계에서 파일을 쓰려 한 적이 있으면 새 세션으로 덮지 않고, 지금처럼 멈춰 사람에게 알린다.
         """
         if w.runner != "claude" or not session_id:
             return False
-        mine = False
+        mine = began = spoke = False
         for e in self.led.all("SELECT kind, data FROM events WHERE task_id=? AND step=? AND source='agent' ORDER BY seq", task_id, step):
             if e["kind"] == "started":
                 mine = json.loads(e["data"]).get("session_id") == session_id
+                began = began or mine
             elif mine and e["kind"] != "failed":  # 실패했다는 말은 러너의 것이지 대화가 아니다
-                return False
-        self.led.event(task_id, "engine", "session_restarted", {"session_id": session_id, "note": "묻자마자 죽어 남은 대화가 없음. 새 세션으로 처음부터 묻는다"}, step)
+                spoke = True
+        if not began:  # 시작한 기록조차 없으면 무슨 일이 있었는지 모르는 것이다. 죽었다고 짐작하지 않는다
+            return False
+        if spoke and (self.led.one("SELECT 1 FROM approvals WHERE task_id=? AND step=? AND kind='tool'", task_id, step) or self._talk_left(task_id, step, session_id)):
+            return False
+        self.led.event(task_id, "engine", "session_restarted", {"session_id": session_id, "note": "대화를 저장하기 전에 죽어 이어 쓸 것이 없음. 새 세션으로 처음부터 묻는다"}, step)
         return True
+
+    def _talk_left(self, task_id, step, session_id) -> bool:
+        """세션 파일에 주고받은 말이 있는가. 워커가 쓰는 폴더라 링크나 파이프는 따라가지 않고, 확인하지 못하면 있다고 본다."""
+        for f in self.session_dir(task_id, step).rglob("*.jsonl"):
+            if f.stem != session_id:
+                continue
+            try:
+                with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as h:
+                    if not stat.S_ISREG(os.fstat(h.fileno()).st_mode) or re.search(rb'"type"\s*:\s*"(user|assistant)"', h.read(1 << 20)):
+                        return True
+            except OSError:
+                return True
+        return False
 
     def _tool_uses(self, task_id, step, session_id) -> list[str]:
         """원장이 아는, 이 세션에서 한 도구 호출. 러너가 실제 세션 기록과 대조한다."""

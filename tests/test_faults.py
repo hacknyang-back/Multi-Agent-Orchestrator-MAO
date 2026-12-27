@@ -88,6 +88,24 @@ def test_a_claude_worker_killed_right_after_asking(plan):  # noqa: F811
     assert [d["session_id"] for d in again] == [first], "조용히 새로 시작하지 않고 원장에 남긴다"
 
 
+def test_a_claude_worker_killed_before_it_saved_the_talk(plan):  # noqa: F811
+    """도구를 한 번 쓴 뒤라도 CLI가 대화를 파일에 쓰기 전에 죽을 수 있다. 읽기만 했으면 새 세션으로 다시 묻는다. 열여섯 번에 두 번꼴로 나던 것을 늘 나게 만든다."""
+    plan.claude.faults = [None, stub_api.silent]
+    t = start(plan, "claude")
+    end = time.time() + 40
+    while len([p for p, *_ in plan.claude.requests if "count_tokens" not in p]) < 2:
+        assert time.time() < end
+        time.sleep(0.05)
+    kill_worker(plan)
+    plan.wait(t, "stopped", timeout=20)
+    first = next(e["data"]["session_id"] for e in plan.events(t) if e["kind"] == "started")
+    talk, = (plan.data / "sessions" / t).rglob(f"{first}.jsonl")
+    talk.write_text('{"type":"queue-operation"}\n')
+    plan.post(f"/tasks/{t}/resume")
+    assert finish(plan, t)["state"] == "succeeded"
+    assert [e["data"]["session_id"] for e in plan.events(t) if e["kind"] == "session_restarted"] == [first]
+
+
 @BOTH
 def test_a_worker_killed_while_the_model_thinks(plan, worker):  # noqa: F811
     """모델의 답을 기다리는 워커가 갑자기 죽어도(메모리 부족 등) 호출을 정산하고 멈춘다. 재개하면 이어서 끝낸다."""

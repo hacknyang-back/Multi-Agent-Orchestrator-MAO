@@ -332,7 +332,8 @@ def leap(p, who):
 
 
 def visited(p, who, node):
-    return p.js(f"TRACK['{who}'].some(([x, y]) => Math.hypot(x - NODE['{node}'][0], y - NODE['{node}'][1]) < 6)")
+    """지나갔는가. 한 장에 12씩, 한 장이 늦으면 16까지 걸으므로 길목을 똑바로 지나도 찍힌 점은 8까지 벌어진다. 여기서 가르는 갈림길(c와 d)은 111 떨어져 있다."""
+    return p.js(f"TRACK['{who}'].some(([x, y]) => Math.hypot(x - NODE['{node}'][0], y - NODE['{node}'][1]) < 10)")
 
 
 @needs_browser
