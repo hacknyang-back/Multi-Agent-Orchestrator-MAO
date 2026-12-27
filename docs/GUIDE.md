@@ -40,8 +40,32 @@ PostgreSQL 패키지를 지웁니다. PostgreSQL로 전환해 둔 상태라면 �
 .venv/bin/hnctl pause <task-id>
 .venv/bin/hnctl resume <task-id>
 .venv/bin/hnctl cancel <task-id>                 # 재개할 수 없음. 확정 커밋을 이미 만든 작업은 취소되지 않고, resume으로 마무리한다
+.venv/bin/hnctl clean <task-id>                  # 실패로 끝난 작업이 남긴 작업 폴더 지우기. 기록은 남는다
 .venv/bin/hnctl web [task-id]                    # 브라우저로 열 일회용 링크
 ```
+
+### 큰 목표를 나눠 맡기기
+
+목표를 적으면 아르콘이 먼저 **나눌지**를 정합니다. 나눌 필요가 없으면 지금까지처럼 한 줄로 갑니다. 추가 호출은 없습니다.
+나누면 사람은 **나눈 계획**, 파일 쓰기, **합친 결과**를 승인합니다.
+
+```bash
+.venv/bin/hnctl start --target demo --task "큰 목표"              # 나눌 만하면 나눈다
+.venv/bin/hnctl start --target demo --task "작은 일" --one-line    # 나누지 않는다
+.venv/bin/hnctl status <task-id>                                  # 일마다 어디까지 왔는지
+.venv/bin/hnctl resume <task-id>                                  # 멈춘 일과 그 일을 기다리던 일만 다시 한다
+.venv/bin/hnctl resume <task-id> --partial                        # 끝난 일만 모아 승인받는다. '일부만 확정'으로 남는다
+```
+
+- **계획에 있는 것:** 일마다 할 일, 바꿀 곳, 끝났다는 기준, 먼저 끝나야 하는 일, 이 일만 확인할 시험 파일(있으면).
+- **거절하는 계획:** 서로 물고 물리는 일, 없는 일을 기다리는 일, 8개를 넘게 나눈 계획, 바꿀 수 없는 곳(보호 경로)이나 폴더 밖을 적은 일. 까닭을 붙여 두 번까지 다시 쓰게 하고, 그래도 안 되면 `plan_rejected`로 멈춥니다.
+- **일마다 작업 폴더가 따로입니다.** 맡은 곳 밖에 쓰려고 하면 묻지 않고 거절합니다(`SYS-PART`). 계획을 승인했다고 쓰기까지 승인한 것은 아닙니다. 쓰기는 지금처럼 하나씩 묻습니다.
+- **함께 돌리는 수**는 기본 둘(`HN_PARTS`)입니다. 남은 메모리가 샌드박스 하나와 1GB를 더한 것보다 적으면 하나씩 돕니다.
+- **하나가 실패하면** 그 일을 기다리던 일만 멈추고 나머지는 끝까지 갑니다. 그 뒤 목표는 `goal_incomplete`로 멈추고 무엇이 남았는지 적습니다.
+- **합칠 때 부딪히면** 늦게 온 일을 다른 일의 결과 위에서 한 번 다시 합니다. 또 부딪히면 멈춥니다.
+- **합친 결과로 시험, 정책 검사, 두 검토를 다시 합니다.** 최종 승인은 그 결과에 묶입니다. 깨지면 합친 자리에서 고칩니다.
+- 나눠 맡은 일 하나만 멈추거나 취소할 수는 없습니다. 목표를 멈추거나 취소하면 모두 함께 멈춥니다.
+- 끝난 일의 결과는 저장소의 `refs/hn-parts/<작업>`에 남습니다. 브랜치와 태그는 합친 결과에 하나씩만 생깁니다.
 
 ### 구독으로 쓰기 (실제 계정 미검증)
 
@@ -154,7 +178,9 @@ git -C ~/hn-poc-target log --all --oneline --decorate
 - **승인을 기다리는 동안 워커가 죽었다면**(메모리 부족 등) `stopped (runner_exit)`가 되고 그 요청은 무효화됩니다. `resume` 하면 같은 쓰기를 다시 묻습니다.
 - 사람이 답하는 데 걸린 시간은 단계 제한 시간(`step_timeout_s`)에 넣지 않습니다. 답을 기다리는 한도는 `approval_ttl_s`입니다.
 - `stopped` 이유 예: `user_pause`, `server_restart`, `runner_exit`(워커가 답을 마치지 못하고 끝남), `approval_timeout`(30분), `session_missing`, `worktree_missing`,
-  `usage_limit`(구독 한도. 시각을 알면 스스로 이어감), `paid_credit`, `login_required`, `git_error`, `step_timeout`, `test_infra_error`, `budget_exhausted`, `cost_unknown`(비용을 받지 못한 호출 뒤 다음 유료 호출 보류). `failed` 이유: `rework_limit`, `unapproved_change`.
+  `usage_limit`(구독 한도. 시각을 알면 스스로 이어감), `paid_credit`, `login_required`, `git_error`, `step_timeout`, `test_infra_error`, `no_tests`(돌릴 시험이 하나도 없음), `record_failed`(디스크가 차는 등으로 기록하지 못하고 멈춤), `budget_exhausted`, `cost_unknown`(비용을 받지 못한 호출 뒤 다음 유료 호출 보류). `failed` 이유: `rework_limit`, `unapproved_change`.
+  나눠 맡은 목표: `goal_incomplete`(끝나지 않은 일이 있음), `plan_rejected`(쓸 수 있는 계획이 나오지 않음), `merge_conflict`(다시 해도 부딪힘), `goal_stopped`(목표가 멈춰 함께 멈춘 일). 일부만 확정한 목표는 `succeeded (goal_partial)`이고 빠진 일이 화면과 증거에 남습니다.
+- **새 판이 원장의 모양을 바꾸기 전에** 원장과 그래프의 사본을 `data/backup-v<옛 번호>-<시각>/`에 만들고, 첫 화면과 `hnctl board`가 한 번 알립니다. 사본을 만들지 못하면 원장에 손대지 않고 서버를 켜지 않습니다. 이전 판으로 돌아가려면 서버를 끄고 그 폴더의 파일을 `data/`에 되돌려 놓습니다. 올린 뒤의 기록은 사라집니다.
 
 ### PostgreSQL로 옮기기 (선택)
 
@@ -246,6 +272,7 @@ API 키는 호스트의 중계 프로세스만 읽습니다. 워커 샌드박스
 | `HN_KEY_FILE` | `~/.config/hacknyang/anthropic.key` | 유료 API 전용 키 파일 |
 | `HN_MODEL` | `claude-sonnet-5-5` | Claude 모델(구독과 API 공통) |
 | `HN_WORKERS` | `1` | 동시에 도는 작업 수이자 에이전트 샌드박스 수. `2`면 서로 다른 프로젝트의 작업 둘이, 또는 한 작업의 두 검토가 겹쳐 돈다. 유료 API의 검토도 겹친다(예산은 호출마다 미리 예약) |
+| `HN_PARTS` | `2` | 목표 하나에서 함께 돌리는 일의 수(1~8). 메모리가 모자라면 스스로 줄인다 |
 | `HN_STEP_TIMEOUT` | `900` | 에이전트 단계 1회의 시간 상한(초) |
 | `HN_APPROVAL_TTL` | `1800` | 도구 승인 만료(초) |
 | `HN_FAKE_SCENARIO` | `demo` | Fake 시나리오: `demo` / `rework` / `always_fail` / `hostile` / `review_conflict` / `review_error` / `review_hang` / `review_slow` / `limit` / `limit_unknown` |

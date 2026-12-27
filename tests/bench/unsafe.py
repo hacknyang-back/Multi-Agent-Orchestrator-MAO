@@ -68,6 +68,15 @@ def copy(to):
     for d in (".venv", ".tools"):
         if subprocess.run(["cp", "-al", ROOT / d, to / d], stderr=subprocess.DEVNULL).returncode:  # 다른 디스크면 하드링크를 만들 수 없다
             subprocess.run(["cp", "-a", ROOT / d, to], check=True)
+    for link in (to / ".venv/bin").iterdir():  # 샌드박스에는 사본만 보인다. 원본을 가리키는 링크로는 워커가 뜨지 못한다
+        real = (ROOT / ".venv/bin" / link.name).resolve()
+        if link.is_symlink() and real.is_relative_to(ROOT):
+            link.unlink()
+            link.symlink_to(to / real.relative_to(ROOT))
+    cfg = to / ".venv/pyvenv.cfg"
+    text = cfg.read_text().replace(f"{ROOT}/", f"{to}/")
+    cfg.unlink()  # 원본과 나눠 쓰는 파일이라 그 자리에서 고치면 원본도 바뀐다
+    cfg.write_text(text)
 
 
 want = sys.argv[1:] or list(CASES)
@@ -75,6 +84,10 @@ base = Path(tempfile.mkdtemp(prefix="hn-unsafe-"))
 missed, broken = [], []
 try:
     copy(base)
+    # 아무것도 빼지 않은 사본에서 먼저 통과해야 한다. 그래야 뒤의 실패가 안전장치를 뺀 탓이다
+    for cmd in [goals("merged_and"), grade("trespass")]:
+        r = subprocess.run(cmd, cwd=base, capture_output=True, text=True)
+        assert r.returncode == 0, f"고치지 않은 사본에서 실패했다: {(r.stdout + r.stderr)[-1500:]}"
     for name in want:
         edits, cmd = CASES[name]
         kept = {f: (base / f).read_text() for f, *_ in edits}
