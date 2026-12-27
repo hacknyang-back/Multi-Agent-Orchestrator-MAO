@@ -201,9 +201,10 @@ def _moved_on(before: Ledger, after: Ledger, task_id) -> bool:
 
 def rollback(cfg: Config, offline: bool) -> dict:
     """SQLite 원본으로 돌아간다. 전환 뒤의 기록은 별도 파일로 남기고, 그사이 진행된 작업은 이어가지 않는다."""
-    from . import pg
+    from . import pg, upgrade
     if not cfg.pg_pointer.exists():
         raise Abort("PostgreSQL을 쓰고 있지 않습니다")
+    upgrade.prepare(cfg, on_pg=False)  # 전환할 때의 SQLite 원본이 옛 모양이면 바꾸기 전에 사본을 남긴다
     where = pg.read_pointer(cfg)
     backup = cfg.data / where["backup"]
     origin, after, saved = Ledger(cfg.db), None, None

@@ -83,7 +83,7 @@ export function open(app, kit, past) {
   function doing(id) {
     const { jobs } = paint.doing(id), j = jobs[0];
     if (!j) return paint.strolling(id) ? "책장에 다녀오는 중" : CATS[id].idle;
-    const text = j.st === "limit" ? `구독 한도에 걸려 쉬는 중${j.until ? `, ${clock(j.until)}에 풀림` : ""}` : j.doing ?? `${j.label}하는 중`;
+    const what = j.st === "limit" ? `구독 한도에 걸려 쉬는 중${j.until ? `, ${clock(j.until)}에 풀림` : ""}` : j.doing ?? `${j.label}하는 중`, text = j.item ? `${j.item}: ${what}` : what;  // 나눠 맡은 일이면 무엇을 맡았는지부터
     return jobs.length > 1 ? `${text} (다른 일 ${jobs.length - 1}건)` : text;
   }
 
@@ -121,6 +121,7 @@ export function open(app, kit, past) {
   // ── 결정할 일 ── 지금 화면에서만. 서버가 알려 준 목록이고 기록에서 짐작하지 않는다
   const NEED = {
     tool: (a) => [`${ga(CATS[story.get(a.task_id)?.jobs.get(a.step)?.cat ?? "archon"].name)} 승인을 기다립니다`, `${a.subject} 파일을 써도 될까요?`], final: (a, t) => ["아르콘이 최종 승인을 기다립니다", `'${clip(t?.title, 60)}' 결과를 확정할까요?`],
+    split: (a, t) => ["아르콘이 나눈 계획의 승인을 기다립니다", `'${clip(t?.title, 60)}'을 이렇게 나눠도 될까요?`],
     remote_planned: (a, t) => ["액세스가 원격 빌드를 보내도 되는지 묻습니다", clip(t?.title, 60)],
   };
   function drawAsk() {
@@ -129,12 +130,13 @@ export function open(app, kit, past) {
     if (key === card) return;
     card = key; ask.hidden = !a;
     if (!a) return ask.replaceChildren();
-    const [head, body] = NEED[a.kind]?.(a, t) ?? [kit.ASK[a.kind](a)[0], clip(t?.title, 60)], here = ["tool", "final"].includes(a.kind);
+    const [head, body] = NEED[a.kind]?.(a, t) ?? [kit.ASK[a.kind](a)[0], clip(t?.title, 60)], here = ["tool", "split", "final"].includes(a.kind);
     kit.redraw(ask, el("div", {}, el("b", {}, head), el("span", {}, body, asks.length > 1 && el("small", {}, ` 그 밖에 ${asks.length - 1}건`))),
       here ? button("보고 결정하기", () => kit.once(ask, () => decide(a, t)), { className: "decide" }) : el("a", { className: "decide", href: `#/t/${a.task_id}` }, "작업 화면에서 보기"));
   }
   async function decide(a, t) {
     const full = (await kit.api(`/tasks/${a.task_id}/approvals`)).find((x) => x.id === a.id);
+    if (full?.step === "split") await kit.views();
     if (over) return;
     if (!full) return kit.toast("이미 처리된 요청입니다");
     box.dataset.id = a.id;
@@ -152,12 +154,12 @@ export function open(app, kit, past) {
     }
     if (key === seen) return;
     seen = JSON.stringify([tasks, focus]);
-    const t = known.get(focus), going = open.filter((x) => x.state !== "stopped").length;
-    status.replaceChildren(...(open.length ? [`${going ? `작업 ${going}건이 진행 중입니다.` : `멈춘 작업이 ${open.length}건 있습니다.`} ${asks.length ? `결정할 일이 ${asks.length}건 있습니다.` : "지금 결정할 일은 없습니다."}`]
+    const t = known.get(focus), own = open.filter((x) => !x.goal_id), going = own.filter((x) => x.state !== "stopped").length;  // 나눠 맡은 일은 목표 하나로 센다
+    status.replaceChildren(...(open.length ? [`${going ? `작업 ${going}건이 진행 중입니다.` : `멈춘 작업이 ${own.length}건 있습니다.`} ${asks.length ? `결정할 일이 ${asks.length}건 있습니다.` : "지금 결정할 일은 없습니다."}`]
       : ["지금은 모두 쉬고 있습니다. ", el("a", { href: "#/" }, "프로젝트를 골라 작업을 시작"), "하면 냥이들이 움직입니다."]));
-    kit.redraw(chips, open.length > 1 ? open.slice(0, 8).map((x) => button([clip(x.title, 22), " ", kit.stateTag(x)], () => look(x.id), { "aria-pressed": String(x.id === focus) })) : "");
+    kit.redraw(chips, open.length > 1 ? open.slice(0, 8).map((x) => button([x.item ? `${x.item}: ` : "", clip(x.title, 22), " ", kit.stateTag(x)], () => look(x.id), { "aria-pressed": String(x.id === focus) })) : "");
     kit.redraw(job, t ? [el("h2", { className: "title" }, clip(t.title, 60)), el("p", {}, kit.stateTag(t), ` ${t.target}, `, el("a", { href: `#/t/${t.id}` }, "작업 화면 열기"))] : el("h2", {}, "아직 작업이 없습니다"));
-    const done = tasks.filter((x) => kit.TERMINAL.includes(x.state)).slice(0, 3);
+    const done = tasks.filter((x) => !x.goal_id && kit.TERMINAL.includes(x.state)).slice(0, 3);
     kit.redraw(again, done.length ? [el("h2", {}, "지난 작업 다시 보기"), el("ul", {}, done.map((x) => el("li", {}, el("a", { href: `#/office/${x.id}` }, clip(x.title, 40)), " ", kit.stateTag(x))))] : "");
   }
 
@@ -174,7 +176,7 @@ export function open(app, kit, past) {
     for (const id of known.keys()) if (!m.tasks.some((t) => t.id === id)) { known.delete(id); steps.delete(id); fresh.push({ task: id, acts: story.forget(id), hold: 0 }); }
     if (old.length || !paint.moving) settle([...line.drain(), ...old]);
     asks = m.asks;
-    paint.count(asks.length, asks.every((a) => ["tool", "final", "remote_planned"].includes(a.kind)) ? "승인" : "결정");
+    paint.count(asks.length, asks.every((a) => ["tool", "split", "final", "remote_planned"].includes(a.kind)) ? "승인" : "결정");
     document.title = `${asks.length ? `(${asks.length}) ` : ""}고양이 사무실 - HackNyang MAO`;
     drawTasks(m.tasks); drawAsk(); draw();
     if (paint.moving) line.push(...fresh); else { settle(fresh); draw(); }
@@ -201,7 +203,7 @@ export function open(app, kit, past) {
   function replay() {
     const [t, events] = past;
     line.drain(); story = createStory(say); log = []; asks = []; steps.clear(); paint.reset();
-    story.meet({ id: t.id, title: clip(t.prompt, 60), target: t.target, worker: t.worker, order: t.order });
+    story.meet({ id: t.id, title: clip(t.prompt, 60), target: t.target, worker: t.worker, order: t.order, goal_id: t.goal_id, item: t.item });
     const beats = events.map((e) => story.tell(e)).filter(Boolean);
     beats.forEach((b, i) => { b.hold = Math.max(b.hold, Math.min(3.5, ((beats[i + 1]?.ts ?? b.ts) - b.ts) / 1000) - (b.trip ?? 0)); });  // 기다린 시간은 줄여서 보여 준다
     line.push(...beats); draw();

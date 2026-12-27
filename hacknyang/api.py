@@ -4,6 +4,7 @@ CLI는 토큰 헤더, 브라우저는 짧은 세션 쿠키 + 출처 확인(webau
 저장소 경로·호스트 명령·마운트·모델 옵션은 요청으로 받지 않는다(대상은 서버 설정의 이름으로만 지정).
 """
 import asyncio
+import hashlib
 import json
 import mimetypes
 import secrets
@@ -20,7 +21,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from . import audit, workflow
+from . import audit, upgrade, workflow
 from .config import BadTargets, Config
 from .feed import Feed, order
 from .gitops import GitError
@@ -37,7 +38,7 @@ mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("font/woff2", ".woff2")
 
 WEB = Path(__file__).parent / "web"
-ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
+ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png", "goal.js": "goal.js",
           # 고양이 사무실. 그 화면을 열 때만 내려받는다
           **{name: f"office/{name}" for name in ("office.js", "office-story.js", "office-paint.js", "office-parts.js", "office-walk.js", "office-walk-parts.js", "office.css",
                                                  "office-1600.webp", "office-2760.webp", "office-cats.webp", "office-faces.webp", "office-walk.webp", "office-jua.woff2")}}
@@ -59,6 +60,7 @@ class StartBody(Body):
     task: str = Field(min_length=1, max_length=4000, pattern=NO_NUL)
     live: bool = False  # 유료 API를 쓰겠다는 확인. 구독 워커에는 필요 없다
     worker: WorkerKey | None = None  # 적지 않으면 모의 워커(live면 유료 API)
+    split: bool = True  # 큰 일이면 워커가 나눠도 되는가. 나눈 계획은 사람이 승인해야 실행된다
 
     @field_validator("task")
     @classmethod
@@ -71,6 +73,10 @@ class StartBody(Body):
 class ResumeBody(Body):
     live: bool = False
     worker: WorkerKey | None = None
+
+
+class ContinueBody(ResumeBody):
+    partial: bool = False  # 나눈 일 가운데 끝난 것만 모아 확인받는다
 
 
 class DenyBody(Body):
@@ -129,6 +135,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def lifespan(app):
         # 데이터 디렉터리당 서버는 하나. 두 번째 서버가 시작 대조에서 첫 서버의 실행을 정리하는 일을 막는다.
         lock = cfg.lock()  # noqa: F841 — 서버가 끝날 때까지 쥐고 있는다
+        if info := upgrade.prepare(cfg):  # 원장의 모양을 바꾸기 전에 사본을 남긴다. 만들지 못하면 켜지 않는다
+            print(f"원장을 v{info['from']}에서 v{info['to']}로 바꿉니다. 옛 판은 바뀐 원장을 열 수 없습니다. 바꾸기 전의 사본: {cfg.data / info['backup']}", file=sys.stderr, flush=True)
         async with open_stores(cfg, [token]) as (led, saver):
             mgr = Manager(cfg, led)
             mgr.graph = workflow.build(mgr, saver)
@@ -159,8 +167,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if "transfer-encoding" in request.headers or not size.isdecimal() or len(size) > 7 or int(size) > MAX_BODY:
             return JSONResponse({"detail": {"code": "too_large", "message": "요청이 너무 큽니다"}}, 413)
         r = await call_next(request)
+        r.headers.setdefault("Cache-Control", "no-store")
         r.headers.update({
-            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                                        "connect-src 'self'; font-src 'self'; base-uri 'none'; "
                                        "form-action 'none'; frame-ancestors 'none'"})
@@ -179,6 +188,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(403, {"code": "bad_origin", "message": "다른 출처의 요청입니다"})
 
     # ── 브라우저 화면과 연결 절차 ──
+    tags = {}  # 파일마다 내용의 지문. 서버가 켜진 동안 파일은 바뀌지 않는다
+
     @app.get("/")
     async def index(request: Request):
         if request.headers["host"] != web.origin.removeprefix("http://"):
@@ -187,10 +198,17 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return FileResponse(WEB / "index.html")
 
     @app.get("/{name}.{ext}")
-    async def asset(name: str, ext: str):
+    async def asset(name: str, ext: str, request: Request):
+        """저장해 두되 쓸 때마다 바뀌었는지 묻게 한다. 그대로면 본문 없이 304로 답한다. 공개된 파일뿐이라 저장해도 새는 것이 없다."""
         if f"{name}.{ext}" not in ASSETS:
             raise HTTPException(404, {"code": "not_found", "message": "없는 파일입니다"})
-        return FileResponse(WEB / ASSETS[f"{name}.{ext}"])
+        path = WEB / ASSETS[f"{name}.{ext}"]
+        if path not in tags:
+            tags[path] = f'"{hashlib.sha256(path.read_bytes()).hexdigest()[:32]}"'
+        keep = {"Cache-Control": "no-cache", "ETag": tags[path]}
+        if tags[path] in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=keep)
+        return FileResponse(path, headers=keep)
 
     @app.get("/identity")
     async def identity(nonce: str = Query(min_length=32, max_length=64)):
@@ -260,11 +278,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             now_hash = app.state.mgr.policies.effective(t["target"]).hash
         except (PolicyError, KeyError):
             now_hash = None
+        goal = app.state.mgr.goals.view(t)
+        if goal and goal.get("items"):  # 목표 화면 하나에서 나눠 맡은 일의 승인까지 볼 수 있게
+            goal["asks"] = [{**a, "item": i["id"]} for i in goal["items"] if i["state"] == "asking" for a in approvals_of(led, i["task"], True)]
         w, aps = worker_of(t), led.all("SELECT kind, step, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
         return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id), "order": order(led, t),
                 "last_seq": led.one("SELECT COALESCE(MAX(seq),0) FROM events WHERE task_id=?", task_id)[0],
                 "pending_approvals": approvals_of(led, task_id, True), "usage": led.usage(task_id),
-                "metrics": audit.metrics(led, task_id), "budget": app.state.mgr.budget_view(t),
+                "metrics": audit.metrics(led, task_id), "goal": goal, "leftover": t["state"] == "failed" and not t["goal_id"] and app.state.mgr.worktree(task_id).exists(), "budget": app.state.mgr.budget_view(t),
                 "steps": [{**dict(r), "wait_s": audit.waited(aps, r["step"], r["started_at"], r["ended_at"]) if r["ended_at"] else None,
                            "result": json.loads(r["result"]) if r["result"] else None} for r in led.all(
                     "SELECT step,round,status,tree,session_id,worker,attempt,started_at,ended_at,result FROM step_runs "
@@ -274,12 +295,12 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.post("/tasks", status_code=201, dependencies=[Depends(auth)])
     async def start(body: StartBody, idempotency_key: str | None = Header(default=None, min_length=8, max_length=100)):
-        task_id = call(app.state.mgr.start, body.target, body.task, body.live, idempotency_key, body.worker)
+        task_id = call(app.state.mgr.start, body.target, body.task, body.live, idempotency_key, body.worker, body.split)
         return view(app.state.led, task_id)
 
     @app.get("/targets", dependencies=[Depends(auth)])
     async def targets():
-        rows = app.state.led.all("SELECT target, state, COUNT(*) AS n FROM tasks GROUP BY target, state")
+        rows = app.state.led.all("SELECT target, state, COUNT(*) AS n FROM tasks WHERE goal_id IS NULL GROUP BY target, state")
         return {"live_enabled": cfg.live, "targets": [
             {"name": name, "problem": (problem := cfg.target_problem(name, t)), "repo": None if problem else Path(t["repo"]).name, "protected": [] if problem else t.get("protected", []),
              "states": {r["state"]: r["n"] for r in rows if r["target"] == name}} for name, t in cfg.targets().items()]}
@@ -291,6 +312,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/board", dependencies=[Depends(auth)])
     async def board():
         return audit.board(app.state.led)
+
+    @app.get("/notice", dependencies=[Depends(auth)])
+    async def notice():
+        """새 판으로 바꾸며 한 번 알릴 것. 없으면 null."""
+        return upgrade.notice(cfg)
+
+    @app.post("/notice/seen", status_code=204, dependencies=[Depends(auth)])
+    async def notice_seen():
+        upgrade.seen(cfg)
 
     # ── 정책: 조회와 예상 판정은 누구나(인증 후), 적용과 복귀는 서버 컴퓨터의 CLI에서만. 내용은 요청으로 받지 않는다 ──
     @app.get("/policy", dependencies=[Depends(auth)])
@@ -323,7 +353,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/tasks", dependencies=[Depends(auth)])
     async def tasks(target: str, limit: int = Query(default=50, ge=1, le=200)):
         return [{**dict(r), "live": bool(r["live"])} for r in app.state.led.all(
-            "SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks WHERE target=? "
+            "SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks WHERE target=? AND goal_id IS NULL "
             "ORDER BY created_at DESC LIMIT ?", target, limit)]
 
     @app.get("/tasks/{task_id}", dependencies=[Depends(auth)])
@@ -376,13 +406,18 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return view(app.state.led, task_id)
 
     @app.post("/tasks/{task_id}/resume", dependencies=[Depends(auth)])
-    async def resume(task_id: str, body: ResumeBody | None = None):
-        call(app.state.mgr.resume, task_id, bool(body and body.live), body and body.worker)
+    async def resume(task_id: str, body: ContinueBody | None = None):
+        call(app.state.mgr.resume, task_id, bool(body and body.live), body and body.worker, bool(body and body.partial))
         return view(app.state.led, task_id)
 
     @app.post("/tasks/{task_id}/cancel", dependencies=[Depends(auth)])
     async def cancel(task_id: str):
         await acall(app.state.mgr.cancel, task_id)
+        return view(app.state.led, task_id)
+
+    @app.post("/tasks/{task_id}/clean", dependencies=[Depends(auth)])
+    async def clean(task_id: str):
+        call(app.state.mgr.clean, task_id)
         return view(app.state.led, task_id)
 
     @app.post("/approvals/{request_id}/approve", dependencies=[Depends(auth)])

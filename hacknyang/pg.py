@@ -64,9 +64,12 @@ class PgLedger(Ledger):
     """where = {"dsn", "schema"}. 연결이 열려 있는 동안 스키마 하나를 독점한다."""
     BEGIN = "BEGIN"
 
-    def __init__(self, where, secrets=(), on_lost=None):
+    def __init__(self, where, secrets=(), on_lost=None, **more):
         self.on_lost = on_lost
-        super().__init__(where, secrets)
+        super().__init__(where, secrets, **more)
+
+    def _undo(self):
+        self.db.execute("ROLLBACK")  # 열린 거래가 없으면 PostgreSQL은 경고만 한다
 
     def _open(self, where):
         schema = where["schema"]

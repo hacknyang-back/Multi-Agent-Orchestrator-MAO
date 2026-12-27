@@ -15,9 +15,10 @@ from .ledger import TERMINAL, now
 from .policy import PolicyError
 from .workers import WORKERS, worker_of
 
+GOAL = "나눈 일"
 REQUIRED = ["result", "test", "policy", "review", "approval", "evidence"]
 TITLE = {"result": "결과물", "test": "시험", "policy": "정책 검사", "review": "독립 검토", "approval": "사람의 승인",
-         "evidence": "증거 목록", "remote": "원격 빌드"}
+         "evidence": "증거 목록", "remote": "원격 빌드", "goal": GOAL}
 WORD = {"pass": "통과", "fail": "실패", "unverified": "미검증", "changed": "평가 후 변경"}
 
 
@@ -46,7 +47,8 @@ def metrics(led, task_id) -> dict:
         if d["to"] in spans:
             spans["limit" if d.get("resume_at") else d["to"]] += (t1 - t0).total_seconds()  # 한도를 기다린 시간은 사람을 기다린 시간과 다르다
     aps = led.all("SELECT kind, step, state, reason, action, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
-    human = [a for a in aps if a["state"] in ("approved", "denied") and not (a["reason"] or "").startswith("policy:")]
+    parts = led.all("SELECT kind, step, state, reason, action, created_at, decided_at FROM approvals WHERE task_id IN (SELECT id FROM tasks WHERE goal_id=?)", task_id)
+    human = [a for a in [*aps, *parts] if a["state"] in ("approved", "denied") and not (a["reason"] or "").startswith("policy:")]
     roles = {}
     for c in led.all("SELECT step, started_at, ended_at FROM calls WHERE task_id=? AND ended_at IS NOT NULL AND state<>'released'", task_id):
         a, b = c["started_at"], c["ended_at"]
@@ -70,7 +72,7 @@ def title(prompt) -> str:
 def board(led) -> dict:
     """모든 프로젝트에서 지금 사람이 볼 것. 결정할 일(asks)은 네 가지만 센다: 승인 요청, 멈춘 작업, 비용 미확인, 원격 빌드 승인·미확인.
 
-    구독 한도가 풀리면 스스로 이어갈 작업(resume_at)은 결정할 일이 아니다.
+    구독 한도가 풀리면 스스로 이어갈 작업(resume_at)은 결정할 일이 아니다. 나눠 맡은 일의 멈춤은 목표의 멈춤 하나로 센다.
     """
     asks = {}
     add = lambda task_id, kind, since, **info: asks.setdefault(task_id, []).append({"kind": kind, "since": since, **info})  # noqa: E731
@@ -80,21 +82,21 @@ def board(led) -> dict:
         add(r["task_id"], f"remote_{r['state']}", r["updated_at"], id=r["id"])
     for a in led.all("SELECT a.id, a.task_id, a.kind, a.step, a.subject, a.created_at, a.expires_at FROM approvals a JOIN tasks t ON t.id=a.task_id "
                      "WHERE a.state='pending' AND t.state='waiting_approval' ORDER BY a.created_at"):
-        add(a["task_id"], a["kind"], a["created_at"], id=a["id"], step=a["step"], expires_at=a["expires_at"],
+        add(a["task_id"], "split" if a["step"] == "split" else a["kind"], a["created_at"], id=a["id"], step=a["step"], expires_at=a["expires_at"],
             subject=a["subject"] if a["kind"] == "tool" else None)
-    rows = led.all("SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks "
+    rows = led.all("SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at,goal_id,item FROM tasks "
                    f"WHERE state NOT IN ({','.join('?' * len(TERMINAL))}) OR id IN ({','.join('?' * len(asks)) or 'NULL'}) ORDER BY updated_at DESC", *TERMINAL, *asks)
-    done = led.all("SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks "
-                   f"WHERE state IN ({','.join('?' * len(TERMINAL))}) ORDER BY updated_at DESC LIMIT 5", *TERMINAL)
+    done = led.all("SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at,goal_id,item FROM tasks "
+                   f"WHERE state IN ({','.join('?' * len(TERMINAL))}) AND goal_id IS NULL ORDER BY updated_at DESC LIMIT 5", *TERMINAL)
     for t in rows:  # 비용 때문에 멈춘 작업은 비용 확인 하나로 센다
-        if t["state"] == "stopped" and not t["resume_at"] and not (t["reason"] == "cost_unknown" and any(a["kind"] == "cost" for a in asks.get(t["id"], []))):
+        if t["state"] == "stopped" and not t["resume_at"] and not t["goal_id"] and not (t["reason"] == "cost_unknown" and any(a["kind"] == "cost" for a in asks.get(t["id"], []))):
             add(t["id"], "stopped", t["updated_at"], reason="cost_settled" if t["reason"] == "cost_unknown" else t["reason"])
     view = lambda t: {**dict(t), "live": bool(t["live"]), "prompt": title(t["prompt"]), "asks": asks.get(t["id"], [])}  # noqa: E731
     return {"open": [view(t) for t in rows], "recent": [view(t) for t in done]}
 
 
 def _final(led, task_id):
-    return led.one("SELECT * FROM approvals WHERE task_id=? AND kind='final' AND state='approved' ORDER BY decided_at DESC LIMIT 1", task_id)
+    return led.one("SELECT * FROM approvals WHERE task_id=? AND kind='final' AND COALESCE(step,'')<>'split' AND state='approved' ORDER BY decided_at DESC LIMIT 1", task_id)
 
 
 def _engine():
@@ -124,21 +126,21 @@ def write(mgr, task_id) -> None:
         "schema": 1, "task": task_id, "target": task["target"], "request": task["prompt"], "written_at": now(),
         "base_commit": task["base_commit"], "commit": commit, "tree": s["tree"], "branch": s["branch"], "tag": s["tag"],
         "verify_of": task["verify_of"], "artifacts": _artifacts(target["repo"], task["base_commit"], s["tree"]),
-        "test": {"command": target["test_cmd"], "tree": test["tree"], "ran_at": test["ended_at"], **s["test"]},
+        "test": {"command": [*target["test_cmd"], *(f"--ignore={x}" for x in s["test"].get("skipped", ()))], "tree": test["tree"], "ran_at": test["ended_at"], **s["test"]},
         "policy": s["policy"], "judgement": {k: s["judge"][k] for k in ("route", "why", "unresolved", "used", "limit")},
         "reviews": [{"role": r["role"], "verdict": r["verdict"], "tree": r["tree"], "summary": r["summary"], "unverified": r["unverified"],
                      "findings": [{k: f[k] for k in ("severity", "path", "line", "note")} for f in r["findings"]]} for r in s["reviews"]],
         "approvals": [{"id": a["id"], "kind": a["kind"], "subject": a["subject"], "state": a["state"], "action": a["action"],
                        "by": "정책" if (a["reason"] or "").startswith("policy:") else "사람" if a["state"] in ("approved", "denied") else "엔진",
                        "reason": a["reason"], "policy": a["policy_hash"], "at": a["decided_at"]}
-                      for a in led.all("SELECT * FROM approvals WHERE task_id=? ORDER BY created_at", task_id)],
+                      for a in led.all("SELECT * FROM approvals WHERE task_id=? OR task_id IN (SELECT id FROM tasks WHERE goal_id=?) ORDER BY created_at", task_id, task_id)],
         "accepted_risks": s["warnings"] + s["unverified"],
         "not_run": [{"what": "원격 빌드와 시험", "why": "확정할 때까지 요청하지 않음. 그 뒤의 원격 결과는 hnctl evidence에 나온다"}]
         + ([] if task["live"] else [{"what": "실제 AI 실행", "why": "모의 워커로 실행한 작업"}]),
         "environment": {"engine_commit": _engine(), "python": platform.python_version(), "platform": platform.platform(),
                         "worker": mgr.mode(task), "model": mgr.model(worker_of(task)),
                         "workers": {step: WORKERS[k].title for step, k in mgr.workers_of(task_id).items()}},
-        "usage": led.usage(task_id), "metrics": metrics(led, task_id),
+        "usage": led.usage(task_id), "metrics": metrics(led, task_id), **({"goal": s["goal"]} if "goal" in s else {}),
     }
     body = led.redact(json.dumps(m, ensure_ascii=False, indent=1))
     report = led.redact(_report(m))
@@ -163,6 +165,8 @@ def _report(m) -> str:
              f"- 정책: {m['policy']['version']} `{m['policy']['hash'][:12]}`",
              f"- 시간: 경과 {t['elapsed_s']}초, 실행 {t['active_s']}초, 승인 대기 {t['approval_wait_s']}초, 사람의 개입 {t['interventions_total']}회",
              f"- 비용: {cost}", "", "## 바뀐 파일"]
+    if goal := m.get("goal"):
+        lines[-1:-1] = [f"## 나눠 맡은 일 ({goal['done']}/{len(goal['items'])})", ""] + [f"- {i['id']}: {'끝남' if i['state'] == 'done' else '**남음**'}. {i['what'].splitlines()[0]}" for i in goal["items"]] + [""]
     lines += [f"- `{a['path']}` " + ("삭제" if a.get("deleted") else f"sha256 `{a['sha256'][:16]}`") for a in m["artifacts"]]
     lines += ["", "## 받아들인 위험과 미검증"] + [f"- {r}" for r in m["accepted_risks"]] + [f"- 실행 안 함: {n['what']} ({n['why']})" for n in m["not_run"]]
     return "\n".join(lines) + "\n"
@@ -194,7 +198,7 @@ def status(mgr, task_id, follow=True) -> dict:
     out = {"task": task_id, "ready": False, "items": [], "required": REQUIRED, "verified_by": None, "path": None}
     ap = _final(led, task_id)
     if task["state"] != "succeeded" or ap is None:
-        return {**out, "note": "확정한 결과물이 없습니다"}
+        return {**out, "note": f"나눠 맡은 일입니다. 확정은 목표 작업 {task['goal_id']}에서 합니다" if task["goal_id"] else "확정한 결과물이 없습니다"}
     target, s = mgr.cfg.target(task["target"]), json.loads(ap["summary"])
     repo = target["repo"]
     from .remote import evidence_item  # 서로 참조하므로 쓸 때 불러온다
@@ -235,6 +239,9 @@ def status(mgr, task_id, follow=True) -> dict:
     judged("approval", True, f"{ap['decided_at'][:16].replace('T', ' ')} UTC, 사람이 승인")
     items["evidence"] = _evidence_item(mgr, task, s, commit, repo)
     items["remote"] = evidence_item(mgr, task_id, commit)
+    if goal := s.get("goal"):  # 나눠 맡긴 목표는 일이 하나라도 빠졌으면 준비된 것이 아니다. 정책으로 끌 수 없다
+        out["required"] = [*out["required"], "goal"]
+        judged("goal", not goal["left"], f"일 {len(goal['items'])}개 가운데 {goal['done']}개" + (f". 빠진 일: {', '.join(goal['left'])}" if goal["left"] else ""))
     out["items"] = [{"key": k, "title": TITLE[k], "required": k in out["required"], **v} for k, v in items.items()]
     out["ready"] = all(items[k]["status"] == "pass" for k in out["required"])
     out["path"] = str(mgr.cfg.data / "evidence" / task_id)

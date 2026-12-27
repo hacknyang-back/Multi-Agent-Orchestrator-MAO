@@ -59,6 +59,53 @@ def test_a_lasting_fault_stops_with_the_cause_and_can_be_resumed(plan, worker): 
     assert finish(plan, t)["state"] == "succeeded"
 
 
+def kill_worker(s):
+    unit, = scopes(s)
+    group = subprocess.run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit], capture_output=True, text=True).stdout.strip()
+    for pid in Path(f"/sys/fs/cgroup{group}/cgroup.procs").read_text().split():
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # 부모와 함께 이미 끝났다
+
+
+def test_a_claude_worker_killed_right_after_asking(plan):  # noqa: F811
+    """CLI가 대화를 파일에 쓰기 전에 죽으면 이어 쓸 대화가 없어, 재개해도 'No conversation found'로 다시 멈췄다(v0.3.0부터의 결함)."""
+    plan.claude.faults = [stub_api.silent]
+    t = start(plan, "claude")
+    end = time.time() + 40
+    while not ([p for p, *_ in plan.claude.requests if "count_tokens" not in p] and any(e["kind"] == "started" for e in plan.events(t))):
+        assert time.time() < end
+        time.sleep(0.02)
+    kill_worker(plan)
+    plan.wait(t, "stopped", timeout=20)
+    first = next(e["data"]["session_id"] for e in plan.events(t) if e["kind"] == "started")
+    for f in (plan.data / "sessions" / t).rglob(f"{first}.jsonl"):
+        f.unlink()  # 아직 쓰지 못한 순간. 느린 컴퓨터에서는 이미 썼을 수 있어 그 상황을 만든다
+    plan.post(f"/tasks/{t}/resume")
+    assert finish(plan, t)["state"] == "succeeded"
+    again = [e["data"] for e in plan.events(t) if e["kind"] == "session_restarted"]
+    assert [d["session_id"] for d in again] == [first], "조용히 새로 시작하지 않고 원장에 남긴다"
+
+
+def test_a_claude_worker_killed_before_it_saved_the_talk(plan):  # noqa: F811
+    """도구를 한 번 쓴 뒤라도 CLI가 대화를 파일에 쓰기 전에 죽을 수 있다. 읽기만 했으면 새 세션으로 다시 묻는다. 열여섯 번에 두 번꼴로 나던 것을 늘 나게 만든다."""
+    plan.claude.faults = [None, stub_api.silent]
+    t = start(plan, "claude")
+    end = time.time() + 40
+    while len([p for p, *_ in plan.claude.requests if "count_tokens" not in p]) < 2:
+        assert time.time() < end
+        time.sleep(0.05)
+    kill_worker(plan)
+    plan.wait(t, "stopped", timeout=20)
+    first = next(e["data"]["session_id"] for e in plan.events(t) if e["kind"] == "started")
+    talk, = (plan.data / "sessions" / t).rglob(f"{first}.jsonl")
+    talk.write_text('{"type":"queue-operation"}\n')
+    plan.post(f"/tasks/{t}/resume")
+    assert finish(plan, t)["state"] == "succeeded"
+    assert [e["data"]["session_id"] for e in plan.events(t) if e["kind"] == "session_restarted"] == [first]
+
+
 @BOTH
 def test_a_worker_killed_while_the_model_thinks(plan, worker):  # noqa: F811
     """모델의 답을 기다리는 워커가 갑자기 죽어도(메모리 부족 등) 호출을 정산하고 멈춘다. 재개하면 이어서 끝낸다."""
@@ -69,13 +116,7 @@ def test_a_worker_killed_while_the_model_thinks(plan, worker):  # noqa: F811
     while len([p for p, *_ in api.requests if "count_tokens" not in p]) < 2:
         assert time.time() < end
         time.sleep(0.05)
-    unit, = scopes(plan)
-    group = subprocess.run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit], capture_output=True, text=True).stdout.strip()
-    for pid in Path(f"/sys/fs/cgroup{group}/cgroup.procs").read_text().split():
-        try:
-            os.kill(int(pid), signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # 부모와 함께 이미 끝났다
+    kill_worker(plan)
     v = plan.wait(t, "stopped", timeout=20)
     assert v["reason"] == "runner_exit" and v["usage"]["tokens_unknown"] == 1 and not scopes(plan), (v["reason"], v["usage"])
     plan.post(f"/tasks/{t}/resume")

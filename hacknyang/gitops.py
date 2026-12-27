@@ -1,4 +1,4 @@
-"""호스트 실행 관리자만 쓰는 Git 동작. 강제 조작·덮어쓰기·병합·push는 없다."""
+"""호스트 실행 관리자만 쓰는 Git 동작. 강제 조작·덮어쓰기·push는 없다. 합치기(merge3)는 tree끼리만 하고 브랜치를 건드리지 않는다."""
 import os
 import re
 import subprocess
@@ -60,7 +60,7 @@ def _wt(repo, path: Path) -> list[str]:
 
 def add_worktree(repo, path: Path, base: str):
     if not path.exists():
-        git(repo, "worktree", "add", "--detach", str(path), base)
+        git(repo, "worktree", "add", "-f", "--detach", str(path), base)  # -f: 폴더는 지웠지만 Git의 기록이 남은 채 죽었어도 다시 만든다
     _wt(repo, path)
 
 
@@ -158,10 +158,58 @@ def added_lines(repo, base, tree, path) -> list[tuple[int, str]]:
     return out
 
 
+def merge3(repo, base, ours, theirs) -> tuple[str | None, list[str]]:
+    """base에서 갈라진 두 tree를 하나로. (합친 tree, []) 또는 (None, 부딪힌 경로들). 작업 폴더도 브랜치도 쓰지 않는다.
+
+    저장소의 병합 드라이버는 쓰지 않는다: merge-file은 .gitattributes를 읽지 않으므로 호스트에서 다른 프로그램이 돌지 않는다.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
+        git(repo, "read-tree", "-i", "-m", "--aggressive", base, ours, theirs, env=env)
+        sides, bad = {}, []
+        for row in git(repo, "ls-files", "-u", "-z", env=env, raw=True).split("\0"):
+            if row:
+                meta, path = row.split("\t", 1)
+                mode, sha, stage = meta.split()
+                sides.setdefault(path, {})[stage] = (mode, sha)
+        for path, s in sides.items():
+            if set(s) != {"1", "2", "3"} or any(m not in ("100644", "100755") for m, _ in s.values()):
+                bad.append(path)  # 한쪽이 지웠거나, 양쪽이 다르게 새로 만들었거나, 보통 파일이 아니다
+                continue
+            names = []
+            for stage in "213":
+                names.append(os.path.join(tmp, stage))
+                Path(names[-1]).write_bytes(_run(repo, "cat-file", "blob", s[stage][1]).stdout)
+            p = _run(repo, "merge-file", "-p", *names)
+            modes = [s[k][0] for k in "123"]
+            if p.returncode or modes[1] != modes[2] and modes[0] not in modes[1:]:  # 1 이상은 부딪힌 곳의 수, 255는 이진 파일
+                bad.append(path)
+                continue
+            Path(names[0]).write_bytes(p.stdout)
+            sha = git(repo, "hash-object", "-w", "--no-filters", names[0])
+            mode = modes[1] if modes[2] == modes[0] else modes[2]
+            git(repo, "update-index", "--force-remove", "--", path, env=env)
+            git(repo, "update-index", "--add", "--cacheinfo", f"{mode},{sha},{path}", env=env)
+        return (None, sorted(bad)) if bad else (git(repo, "write-tree", env=env), [])
+
+
+def tree_of(repo, commit) -> str:
+    return git(repo, "rev-parse", "--verify", f"{commit}^{{tree}}")
+
+
+def has_file(repo, commit, path) -> bool:
+    return git(repo, "cat-file", "-t", f"{commit}:{path}", check=False) == "blob"
+
+
 def commit_tree(repo, tree, parent, message, date) -> str:
     """날짜·신원을 고정하므로 같은 입력이면 같은 커밋 SHA가 나온다(재실행해도 중복 커밋 없음)."""
     return git(repo, "commit-tree", tree, "-p", parent, "-m", message,
                env={"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date})
+
+
+def drop_ref(repo, ref, sha):
+    """우리가 만든 것(sha)일 때만 지운다."""
+    git(repo, "update-ref", "-d", ref, sha)
 
 
 def create_ref(repo, ref, sha):

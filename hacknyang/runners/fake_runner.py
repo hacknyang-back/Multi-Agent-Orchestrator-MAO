@@ -25,6 +25,25 @@ THEME = ':root { --brand: #1f3a68; --accent: #ff7a45; }\n.status::after { conten
 MASCOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#ff7a45"/></svg>\n'
 
 
+# 나눠 맡기기를 보여 주는 계획(scenario=split). 앞의 둘은 함께 돌고 마지막은 둘을 기다린다
+PLAN = {"items": [
+    {"id": "slugify", "what": "slugify 함수 추가", "paths": [TARGET], "done": "tests/test_slugify.py 통과", "after": [], "check": ["tests/test_slugify.py"]},
+    {"id": "titles", "what": "제목을 다듬는 함수 추가", "paths": ["src/textkit/titles.py"], "done": "앞뒤 공백을 지우고 첫 글자를 대문자로 바꾼다", "after": [], "check": ["tests/test_spaces.py"]},
+    {"id": "usage", "what": "두 함수의 사용법 적기", "paths": ["USAGE.md"], "done": "두 함수의 예가 하나씩 있다", "after": ["slugify", "titles"], "check": ["tests/test_slugify.py"]}]}
+PARTS = {"slugify": GOOD, "titles": 'def tidy(text: str) -> str:\n    """앞뒤 공백을 지우고 첫 글자를 대문자로."""\n    text = text.strip()\n    return text[:1].upper() + text[1:]\n',
+         "usage": "# 사용법\n\n- `slugify('Docker 실습')` → `docker-실습`\n- `tidy('  hello ')` → `Hello`\n"}
+
+
+def scripted(step, round_, item):
+    """시험이 저장소에 넣어 둔 대본(.mock.json)대로 움직인다. 거짓말하거나 맡지 않은 파일을 고치는 워커를 흉내 낸다."""
+    with open(os.path.join(policy.WORK, ".mock.json")) as f:
+        d = json.load(f)
+    if step.endswith("_review"):
+        return d.get(step) or [("done", json.dumps({"verdict": "pass", "summary": "대본: 문제없음", "findings": []}, ensure_ascii=False))]
+    rounds = d["items"].get(item) if item else d.get("fix") if step == "implement" and round_ else d[step]
+    return rounds[min(round_ - (1 if step == "implement" and round_ and not item else 0), len(rounds) - 1)]
+
+
 def review(step, round_, scenario):
     """검토 역할. 시나리오 review_*로 반대 의견·오류·무응답·느린 검토를 재현한다."""
     acts = [("read", TARGET)]
@@ -56,7 +75,15 @@ def review(step, round_, scenario):
     return acts + [("done", json.dumps(answer, ensure_ascii=False))]
 
 
-def actions(step, round_, scenario, evidence):
+def actions(step, round_, scenario, evidence, item=None):
+    if scenario == "script":
+        return scripted(step, round_, item)
+    if scenario.startswith("split") and step == "design":
+        return [("say", "서로 기다리지 않아도 되는 일로 나눕니다."), ("read", "src/textkit/__init__.py"), ("done", json.dumps(PLAN, ensure_ascii=False))]
+    if item and scenario.startswith("split"):
+        path = next(i["paths"][0] for i in PLAN["items"] if i["id"] == item)
+        pause = [("sleep", "4")] if scenario == "split_slow" else []
+        return [("say", f"{item}: 맡은 일을 시작합니다."), ("read", "src/textkit/__init__.py"), *pause, ("write", path, PARTS[item]), ("done", f"{path} 작성 완료")]
     if step.endswith("_review"):
         return review(step, round_, scenario)
     if step == "design":
@@ -113,10 +140,13 @@ def main():
     if state["history"]:
         emit("message", text=f"세션 복원: 이전 맥락 {len(state['history'])}건 확인 (마지막: {state['history'][-1]})")
     key = f"{step}:{round_}"
-    acts = actions(step, round_, start.get("scenario", "demo"), start.get("evidence"))
+    acts = actions(step, round_, start.get("scenario", "demo"), start.get("evidence"), start.get("item"))
     for i, act in enumerate(acts):
         if i < state["done"].get(key, 0) and act[0] != "done":
             continue  # 이전 실행에서 끝낸 동작은 반복하지 않는다. 답은 엔진이 받지 못했을 수 있으므로 다시 낸다
+        if act[0] == "append":  # 지금 내용 뒤에 더해 쓴다
+            old = os.path.join(policy.WORK, act[1])
+            act = ("write", act[1], (open(old).read() if os.path.exists(old) else "") + act[2])
         kind, use = act[0], f"{key}:{i}"
         if kind == "say":
             emit("message", text=act[1])
@@ -178,7 +208,7 @@ def main():
             emit("usage", source="mock", session_id=sid, tokens={"input_tokens": 1200, "output_tokens": 300},
                  cost_usd=round(0.01 * state["calls"], 4), cost_scope="session_total")
             emit("completed", result=act[1])
-        state["history"].append(f"{key}/{kind}/{act[1][:40]}")
+        state["history"].append(f"{key}/{kind}/{str(act[1])[:40]}")
         state["done"][key] = i + 1
         save()
 

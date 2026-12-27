@@ -46,8 +46,10 @@ class Config:
     remote_lookups: int = field(default_factory=lambda: int(os.environ.get("HN_REMOTE_LOOKUPS", "12")))
     fake_scenario: str = field(default_factory=lambda: os.environ.get("HN_FAKE_SCENARIO", "demo"))
     approval_ttl: float = field(default_factory=lambda: float(os.environ.get("HN_APPROVAL_TTL", "1800")))
-    # 동시에 도는 에이전트 샌드박스 수. 작업 자체는 항상 한 번에 하나이고, 2로 올리면 두 리뷰가 겹쳐 돈다.
+    # 동시에 도는 작업과 에이전트 샌드박스 수. 2로 올리면 두 리뷰가 겹쳐 돈다. 나눠 맡은 일은 parts가 따로 정한다
     workers: int = field(default_factory=lambda: max(1, int(os.environ.get("HN_WORKERS", "1"))))
+    # 목표 하나를 나눴을 때 함께 돌리는 일의 수. 메모리가 모자라면 이보다 적게 돈다(conductor.py)
+    parts: int = field(default_factory=lambda: max(1, min(8, int(os.environ.get("HN_PARTS", "2")))))
     # 에이전트 단계 1회 실행의 벽시계 상한(초)
     step_timeout: float = field(default_factory=lambda: float(os.environ.get("HN_STEP_TIMEOUT", "900")))
     test_timeout: float = 120.0
@@ -144,6 +146,14 @@ class Config:
             f"targets.toml의 [{name}]에 test_cmd(시험 명령 목록)가 없습니다" if not isinstance(cmd, list) or not cmd else None
 
     @staticmethod
+    def free_mb() -> int:
+        """지금 새로 쓸 수 있는 메모리(MB)."""
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+        return 0
+
+    @staticmethod
     def repo_path(repo: str) -> Path:
         return Path(repo).expanduser().resolve()
 
@@ -156,4 +166,6 @@ class Config:
         t = dict(targets[name])
         t["repo"] = self.repo_path(t["repo"])
         t.setdefault("protected", [])
+        # 나눠 맡은 일 하나만 확인하는 명령. 뒤에 계획의 시험 파일(check)이 붙는다. pytest면 시험 명령을 그대로 쓴다
+        t.setdefault("check_cmd", t["test_cmd"] if "pytest" in t["test_cmd"] else None)
         return t

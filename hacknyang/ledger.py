@@ -90,6 +90,15 @@ MIGRATIONS = [
     CREATE TABLE worker_limits(
       worker TEXT PRIMARY KEY, until TEXT, detail TEXT NOT NULL, seen_at TEXT NOT NULL);
     """,
+    # v8: 큰 목표를 나눠 맡기기. 나눈 일은 goal_id로 목표를 가리키는 작업이다. 한 일을 둘이 동시에 맡거나 끝난 일을 다시 맡는 것은 DB가 막는다.
+    """
+    ALTER TABLE tasks ADD COLUMN split INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tasks ADD COLUMN partial INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tasks ADD COLUMN goal_id TEXT;
+    ALTER TABLE tasks ADD COLUMN item TEXT;
+    CREATE INDEX tasks_goal ON tasks(goal_id);
+    CREATE UNIQUE INDEX tasks_item ON tasks(goal_id, item) WHERE state NOT IN ('failed','cancelled');
+    """,
 ]
 
 ACTIVE = ("queued", "running", "waiting_approval")
@@ -120,11 +129,11 @@ def now() -> str:
 class Ledger:
     BEGIN = "BEGIN IMMEDIATE"
 
-    def __init__(self, where, secrets=()):
+    def __init__(self, where, secrets=(), upto=len(MIGRATIONS)):
         self.db = self._open(where)
         self.secrets = [s for s in secrets if s]
         self.changed = asyncio.Event()
-        self._migrate()
+        self._migrate(upto)
 
     # ── DB 종류마다 다른 것은 이 셋과 BEGIN뿐이다. 나머지 SQL은 두 DB가 함께 쓴다 ──
     def _open(self, path):
@@ -140,11 +149,11 @@ class Ledger:
     def _apply(self, n, sql):
         self.db.executescript(f"BEGIN IMMEDIATE; {sql} PRAGMA user_version={n}; COMMIT;")
 
-    def _migrate(self):
+    def _migrate(self, upto):
         version = self._version()
         if version > len(MIGRATIONS):
             raise RuntimeError(f"원장 스키마 v{version}은 이 엔진(v{len(MIGRATIONS)})보다 새 버전입니다")
-        for n, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+        for n, sql in enumerate(MIGRATIONS[version:upto], start=version + 1):
             self._apply(n, sql)
 
     @contextmanager
@@ -152,13 +161,18 @@ class Ledger:
         self.db.execute(self.BEGIN)
         try:
             yield self.db
+            self.db.execute("COMMIT")
         except BaseException:
-            self.db.execute("ROLLBACK")
+            self._undo()
             raise
-        self.db.execute("COMMIT")
         # 원장에 기록한 뒤에만 구독자를 깨운다. 구독자는 항상 DB에서 seq 이후를 다시 읽는다.
         ev, self.changed = self.changed, asyncio.Event()
         ev.set()
+
+    def _undo(self):
+        """디스크가 차면 COMMIT이 실패하고 거래가 열린 채 남거나, SQLite가 이미 되돌려 놓는다. 어느 쪽이든 다음 거래를 막지 않게 한다."""
+        if self.db.in_transaction:
+            self.db.execute("ROLLBACK")
 
     def redact(self, text: str) -> str:
         for s in self.secrets:
@@ -225,10 +239,11 @@ class Ledger:
         return [r["id"] for r in rows]
 
     def usage(self, task_id) -> dict:
-        """이벤트에서 다시 계산한다. calls 표의 정산과 따로 계산하므로 서로 대조할 수 있다."""
+        """이벤트에서 다시 계산한다. calls 표의 정산과 따로 계산하므로 서로 대조할 수 있다. 목표라면 나눠 맡은 일까지 더한다."""
+        family = "(SELECT id FROM tasks WHERE id=? OR goal_id=?)"
         return tally([{**dict(r), "data": json.loads(r["data"])} for r in self.all(
-            "SELECT seq, step, kind, data FROM events WHERE task_id=? AND kind IN ('usage','cost_settled') ORDER BY seq", task_id)],
-            {c["id"]: c["worker"] for c in self.all("SELECT id, worker FROM calls WHERE task_id=?", task_id)})
+            f"SELECT task_id, seq, step, kind, data FROM events WHERE task_id IN {family} AND kind IN ('usage','cost_settled') ORDER BY task_id, seq", task_id, task_id)],
+            {c["id"]: c["worker"] for c in self.all(f"SELECT id, worker FROM calls WHERE task_id IN {family}", task_id, task_id)})
 
 
 def tally(events, workers=None) -> dict:
@@ -243,7 +258,7 @@ def tally(events, workers=None) -> dict:
         if e["kind"] == "cost_settled":  # 사람이 확인해 적은 금액
             calls.get(d["call_id"], {}).update(manual=d["cost_usd"])
         else:
-            calls[d.get("call_id") or f"seq{e['seq']}"] = {"step": e["step"], **d}
+            calls[d.get("call_id") or f"{e.get('task_id')}#{e['seq']}"] = {"step": e["step"], **d}
     whole, by_source, by_step, by_worker, last, unknown = {"calls": 0, "tokens": {}, "tokens_unknown": 0}, {}, {}, {}, {}, False
     for cid, c in calls.items():
         role = by_step.setdefault(c["step"], {"calls": 0, "cost_usd": None, "cost_unknown": False, "tokens": {}, "tokens_unknown": 0})

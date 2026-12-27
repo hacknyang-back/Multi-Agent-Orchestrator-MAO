@@ -255,7 +255,7 @@ class Remote:
     def list(self, task_id) -> dict:
         task = self.led.task(task_id)
         t = self.config().target.get(task["target"])
-        return {"available": bool(t) and task["state"] == "succeeded", "profiles": t.profiles if t else [], "mode": self.mode(t.provider) if t else None,
+        return {"available": bool(t) and task["state"] == "succeeded" and not task["goal_id"], "profiles": t.profiles if t else [], "mode": self.mode(t.provider) if t else None,
                 "runs": [self.view(r) for r in self.led.all("SELECT * FROM remote_runs WHERE task_id=? ORDER BY created_at DESC", task_id)]}
 
     # ── 조작 ──
@@ -264,6 +264,8 @@ class Remote:
         task, cfg = self.led.task(task_id), self.config()
         if task is None:
             raise KeyError(task_id)
+        if task["goal_id"]:
+            raise Conflict("나눠 맡은 일은 따로 보낼 수 없습니다. 모두 합쳐 확정한 목표를 보내세요")
         t = cfg.target.get(task["target"])
         if t is None:
             raise Conflict("이 프로젝트에는 원격 빌드가 설정되어 있지 않습니다")

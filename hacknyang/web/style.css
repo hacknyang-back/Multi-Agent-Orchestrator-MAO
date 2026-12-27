@@ -115,6 +115,7 @@ summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; padding: .5rem
 .rules li { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .625rem 0; border-top: 1px solid var(--hn-line); }
 .rules li > :nth-child(n+3) { grid-column: 1 / -1; }
 .find { margin: .375rem 0 0; padding-left: 1.125rem; }
+.parts { margin: 0; padding-left: 1.5rem; } .parts li + li { margin-top: .875rem; padding-top: .875rem; border-top: 1px solid var(--hn-line); } .parts dl { margin-top: .375rem; }
 .review + .review { margin-top: .875rem; padding-top: .875rem; border-top: 1px solid var(--hn-line); }
 code { font: .9375em var(--hn-font-mono); }
 

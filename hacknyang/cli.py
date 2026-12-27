@@ -196,6 +196,26 @@ def lost(u) -> str:
     return f" + 미확인 {u['tokens_unknown']}회분" if u["tokens_unknown"] else ""
 
 
+def show_goal(g):
+    if "goal" in g:
+        return print(f"나눠 맡은 일 : {g['item']} (목표 작업 {g['goal']})")
+    if g["problem"]:
+        return print(f"나눈 일     : 읽을 수 없음: {line(g['problem'])}")
+    left = [i for i in g["items"] if i["state"] != "done"]
+    print(f"나눈 일     : {len(g['items'])}개 가운데 {len(g['items']) - len(left)}개 끝남" + (", 끝난 것만 모으는 중" if g["partial"] and left else ""))
+    for i in g["items"]:
+        print(f"  {i['id']:<14} {i['word']}{'' if not i['after'] else ' (먼저: ' + ', '.join(i['after']) + ')'}  {line(i['what'])[:80]}" + (f"  [{i['task']}]" if i["task"] else ""))
+
+
+def show_plan(p):
+    for i in p["items"]:
+        print(f"    [{i['id']}] {line(i['what'])}\n        바꿀 곳: {', '.join(map(line, i['paths']))}\n        끝났다는 기준: {line(i['done'])}"
+              + (f"\n        먼저 끝나야 하는 일: {', '.join(i['after'])}" if i["after"] else "") + (f"\n        확인할 시험: {', '.join(map(line, i['check']))}" if i["check"] else ""))
+    print(f"    함께 돌리는 수: {p['together']}개까지")
+    for n in p["notes"]:
+        print(f"    주의: {line(n)}")
+
+
 def show_task(t):
     kind = {"stub": ", 시험용 대역"}.get(t["mode"], "")
     print(f"작업 ID     : {t['id']}  (대상 {t['target']}, {t['worker_title']}{kind}, 시도 {t['attempt']})")
@@ -209,11 +229,13 @@ def show_task(t):
     pending = t["pending_approvals"]
     if pending:
         p = pending[0]
-        what = "도구 승인" if p["kind"] == "tool" else "최종 승인"
+        what = "도구 승인" if p["kind"] == "tool" else "나눈 계획 승인" if p["step"] == "split" else "최종 승인"
         print(f"대기 이유   : {what} — {line(p['subject'])}")
         print(f"다음 행동   : hnctl approvals {t['id']} 로 내용을 보고 hnctl approve|deny {p['id']}")
     else:
         print(f"다음 행동   : {NEXT.get(t['state'], '-')}")
+    if g := t["goal"]:
+        show_goal(g)
     if t["last_error"] and t["state"] in ("stopped", "failed", "cancelled"):
         print(f"마지막 오류 : {line(t['last_error'])}")
     for s in t["steps"]:
@@ -243,6 +265,11 @@ def show_task(t):
         print(f"외부 변경   : {s['key']} {s['status']} {line(s['result'] or '')}")
 
 
+def show_notice(n):
+    print(f"새 판으로 바뀌면서 원장의 모양이 바뀌었습니다(v{n['from']} → v{n['to']}). 옛 판으로는 이 자료를 열 수 없습니다.\n"
+          f"바꾸기 전의 사본: {n['backup']}\n이 알림은 한 번만 보입니다.\n")
+
+
 def show_board(b):
     """웹 첫 화면과 같은 자료(/board)를 같은 순서로 보여 준다."""
     todo = [(t, a) for t in b["open"] for a in t["asks"]]
@@ -250,6 +277,7 @@ def show_board(b):
     for t, a in todo:
         tid, rid = t["id"], a.get("id")
         what, how = {
+            "split": lambda: ("나눈 계획 승인", f"hnctl approvals {tid}"),
             "tool": lambda: (f"파일 쓰기 승인: {a['subject']}", f"hnctl approvals {tid}"), "final": lambda: ("결과 확정", f"hnctl approvals {tid}"),
             "stopped": lambda: (f"멈춤: {a['reason']}", f"hnctl status {tid}"), "cost": lambda: (f"비용 확인: {a['step']} 호출", f"hnctl settle {rid} --usd <금액>"),
             "remote_planned": lambda: ("원격 빌드 승인", f"hnctl remote list {tid}"), "remote_unknown": lambda: ("원격 실행 확인", f"hnctl remote check {rid}")}[a["kind"]]()
@@ -311,7 +339,7 @@ def show_remote(r):
 
 def show_approval(a):
     s = a["summary"]
-    print(f"[{a['state']}] {a['id']}  {'도구' if a['kind'] == 'tool' else '최종'} 승인 · {line(a['subject'])}")
+    print(f"[{a['state']}] {a['id']}  {'도구' if a['kind'] == 'tool' else '계획' if a['step'] == 'split' else '최종'} 승인 · {line(a['subject'])}")
     if a["kind"] == "tool":
         print(f"    {s.get('tool')} {s.get('lines')}줄 {s.get('bytes')}바이트 · 만료 {a['expires_at']}")
         if p := s.get("policy"):
@@ -323,9 +351,15 @@ def show_approval(a):
         print("    " + (s.get("preview") or "").rstrip().replace("\n", "\n    "))
         if s.get("truncated"):
             print("    (내용이 길어 앞부분만 표시)")
+    elif a["step"] == "split":
+        show_plan(s["plan"])
+        for u in s["unverified"]:
+            print(f"    미검증: {line(u)}")
     else:
         print(f"    변경 파일: {', '.join(line(f) for f in s['files'])}")
         print(f"    시험: {'통과' if s['test']['passed'] else '실패'} ({s['test']['mode']}) · 결과물 {s['tree'][:12]}")
+        if g := s.get("goal"):
+            print(f"    나눈 일: {len(g['items'])}개 가운데 {g['done']}개" + (f". 빠진 일: {', '.join(g['left'])}" if g["left"] else ""))
         for w in s.get("warnings", []):
             print(f"    주의: {line(w)}")
         if s.get("judge"):
@@ -368,10 +402,11 @@ def main(argv=None):
     p.add_argument("--task", required=True)
     p.add_argument("--worker", choices=WORKERS, help="맡길 워커. 적지 않으면 모의 워커")
     p.add_argument("--live", action="store_true", help="유료 API 사용 확인(서버 HN_LIVE=1도 필요). 구독 워커에는 필요 없음")
+    p.add_argument("--one-line", action="store_true", help="일을 나누지 않고 한 줄로만 하기")
     sub.add_parser("workers", help="쓸 수 있는 워커와 구독 한도")
     for name, help_ in [("login", "구독 로그인"), ("logout", "저장한 구독 로그인 지우기")]:
         sub.add_parser(name, help=help_).add_argument("worker", choices=("claude", "codex"))
-    for name, help_ in [("status", "상태"), ("pause", "일시 중단"), ("cancel", "취소(재개 불가)")]:
+    for name, help_ in [("status", "상태"), ("pause", "일시 중단"), ("cancel", "취소(재개 불가)"), ("clean", "실패한 작업이 남긴 작업 폴더 지우기(기록은 그대로)")]:
         sub.add_parser(name, help=help_).add_argument("task_id")
     p = sub.add_parser("approvals", help="승인 요청 목록")
     p.add_argument("task_id")
@@ -380,6 +415,7 @@ def main(argv=None):
     p.add_argument("task_id")
     p.add_argument("--worker", choices=WORKERS, help="다른 구독 워커에게 이어받게 하기")
     p.add_argument("--live", action="store_true")
+    p.add_argument("--partial", action="store_true", help="나눈 일 가운데 끝난 것만 모아 확인받기. 남은 일은 결과에 그대로 적힌다")
     p = sub.add_parser("watch", help="이벤트 실시간 보기")
     p.add_argument("task_id")
     p.add_argument("--after-seq", type=int, default=0)
@@ -455,18 +491,21 @@ def main(argv=None):
     try:
         with httpx.Client(base_url=f"http://{base}", headers=headers, timeout=30) as c:
             if a.cmd == "start":
-                r = c.post("/tasks", json={"target": a.target, "task": a.task, "live": a.live, "worker": a.worker})
+                r = c.post("/tasks", json={"target": a.target, "task": a.task, "live": a.live, "worker": a.worker, "split": not a.one_line})
             elif a.cmd == "workers":
                 r = c.get("/workers")
             elif a.cmd == "board":
                 r = c.get("/board")
+                if n := c.get("/notice").json():
+                    show_notice(n)
+                    c.post("/notice/seen")
             elif a.cmd == "status":
                 r = c.get(f"/tasks/{a.task_id}")
             elif a.cmd == "approvals":
                 r = c.get(f"/tasks/{a.task_id}/approvals", params={"all": a.all})
             elif a.cmd == "resume":
-                r = c.post(f"/tasks/{a.task_id}/resume", json={"live": a.live, "worker": a.worker})
-            elif a.cmd in ("pause", "cancel"):
+                r = c.post(f"/tasks/{a.task_id}/resume", json={"live": a.live, "worker": a.worker, "partial": a.partial})
+            elif a.cmd in ("pause", "cancel", "clean"):
                 r = c.post(f"/tasks/{a.task_id}/{a.cmd}")
             elif a.cmd == "approve":
                 r = c.post(f"/approvals/{a.request_id}/approve")
