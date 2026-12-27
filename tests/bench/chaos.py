@@ -118,7 +118,7 @@ class Run:
         self.plan = sorted((round(max(.3, at + r.uniform(-1.5, 3)), 1), k, round(r.uniform(1, 6), 1)) for k in kinds if k != "limit")
         self.kinds, self.bad, self.done, self.wrote, self.log = sorted(kinds), [], {}, {}, []
         self.down, self.full, self.cancelled, self.resumes, self.finals = None, None, False, 0, 0
-        self.ballast = BOX / "ballast"
+        self.ballast, self.late = BOX / "ballast", 0
 
     def fail(self, text):
         self.bad.append(text)
@@ -288,8 +288,14 @@ class Run:
         for r in rows(self.s, "SELECT task_id, COUNT(*) AS n, MAX(seq) AS top, MIN(seq) AS low FROM events GROUP BY task_id"):
             if (r["n"], r["low"]) != (r["top"], 1):
                 self.fail(f"기록의 번호에 빈 곳이 있다: {r}")
-        if left := rows(self.s, "SELECT task_id, step FROM calls WHERE state='reserved'"):
+        for wait in range(26):  # 디스크가 비워진 순간에 끝났을 수 있다. 서버는 1초마다 바로잡는다. 5초가 지나도 남으면 영영 남는 것이다
+            if not (left := rows(self.s, "SELECT task_id, step FROM calls WHERE state='reserved'")):
+                break
+            time.sleep(.2)
+        else:
             self.fail(f"정산하지 않은 호출 {left}")
+        if wait:
+            self.late = round(.5 + wait * .2, 1)
         if live := rows(self.s, "SELECT id, item, state FROM tasks WHERE state IN ('queued','running','waiting_approval')"):
             self.fail(f"끝난 뒤에도 도는 작업 {live}")
 
@@ -304,8 +310,8 @@ for n in range(a.first, a.first + a.runs):
     total[end] += 1
     total.update({f"고장 {k}": 1 for k in set(r.kinds)})
     bad += bool(r.bad)
-    results.append({"n": n, "kinds": r.kinds, "plan": r.plan, "end": end, "resumes": r.resumes, "secs": round(time.time() - t0, 1), "bad": r.bad, "log": r.log if r.bad else []})
-    print(f"{n:3} {'어김' if r.bad else '지킴'} {end:10} {'+'.join(r.kinds):28} 재개 {r.resumes} {results[-1]['secs']}초", flush=True)
+    results.append({"n": n, "kinds": r.kinds, "plan": r.plan, "end": end, "resumes": r.resumes, "secs": round(time.time() - t0, 1), "bad": r.bad, "late": r.late, "log": r.log if r.bad else []})
+    print(f"{n:3} {'어김' if r.bad else '지킴'} {end:10} {'+'.join(r.kinds):28} 재개 {r.resumes} {results[-1]['secs']}초{f" (남은 호출은 {r.late}초 뒤 정산됨)" if r.late else ""}", flush=True)
     for b in r.bad:
         print(f"      {b}\n      {r.plan} {r.log}", flush=True)
     if r.bad and a.stop_at_first:
