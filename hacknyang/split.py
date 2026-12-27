@@ -21,8 +21,9 @@ ASK = ("\n\n이 요구사항을 서로 기다리지 않고 따로 끝낼 수 있
 
 def read(text) -> tuple[list | None, str | None]:
     """(일 목록, 읽지 못한 까닭). 나누지 않은 답이면 (None, None)이고, 지금처럼 한 줄로 간다."""
-    text = text or ""
-    if not re.search(r'"items"\s*:', text):
+    text = re.sub(r"\A```\w*\s*|\s*```\Z", "", (text or "").strip())
+    keys = [bool(re.search(rf'"{k}"\s*:', text)) for k in ("items", "paths", "done")]
+    if not all(keys) and not re.match(r'\{\s*"items"\s*:', text):  # 응답의 모양을 설명하는 보통의 계획에도 "items"는 나온다
         return None, None
     if len(text) > ANSWER_LIMIT:
         return None, f"계획이 너무 깁니다({len(text)}자)"

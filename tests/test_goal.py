@@ -1,8 +1,12 @@
 """나눠 맡기기: 계획 승인, 함께 하기, 합치기, 남은 일 말하기. 공급자 호출 0회."""
 import json
+import os
+import re
 import sqlite3
 import time
+from pathlib import Path
 
+import httpx
 import pytest
 
 from conftest import git
@@ -87,6 +91,8 @@ def files(server, gid):
 
 def parts(server, gid):
     """나눠 맡은 일마다 만든 작업의 상태들."""
+    if os.environ.get("HN_TEST_PG") == "1":
+        pytest.skip("원장 파일(SQLite)을 직접 읽어 대조한다")
     out = {}
     conn = sqlite3.connect(f"file:{server.data / 'hacknyang.db'}?mode=ro", uri=True)
     for key, state in conn.execute("SELECT item, state FROM tasks WHERE goal_id=? ORDER BY created_at", (gid,)):
@@ -237,6 +243,147 @@ def test_a_failed_task_folder_can_be_cleaned(server):
     assert t["state"] == "failed" and (server.data / "worktrees" / gid).exists() and server.get(f"/tasks/{gid}")["leftover"]
     server.post(f"/tasks/{gid}/clean")
     assert not (server.data / "worktrees" / gid).exists() and not server.get(f"/tasks/{gid}")["leftover"] and server.events(gid)
+
+
+@script
+def test_a_part_result_changed_after_it_was_handed_in_is_not_merged(server):
+    """넘긴 결과의 자리(refs/hn-parts)가 바뀌면 합치거나 확정하지 않고 멈춘다. 저장소에는 아무것도 생기지 않는다."""
+    play(server, [item("a"), item("b")])
+    gid = server.new_task()
+
+    def swap(tid, a):
+        if a["kind"] == "final" and a["step"] != "split":  # 사람이 마지막 화면을 보는 사이
+            kid = next(i["task"] for i in server.get(f"/tasks/{gid}")["goal"]["items"] if i["id"] == "a")
+            git(server.repo, "update-ref", f"refs/hn-parts/{kid}", "HEAD")
+    t = approve_all(server, gid, swap)
+    assert (t["state"], t["reason"]) == ("stopped", "git_mismatch") and "기록과 다릅니다" in t["last_error"]
+    assert git(server.repo, "branch", "--list", "hn/*") == "" and git(server.repo, "tag") == ""
+
+
+def new_policy(server, name, old="", new=""):
+    f = Path(server.env["HN_POLICY"])
+    body = f.read_text()
+    assert old in body
+    f.write_text(re.sub(r'version = "[^"]+"', f'version = "{name}"', body, count=1).replace(old, new, 1))
+    server.post("/policy/apply")
+
+
+@script
+def test_verifying_a_partial_goal_again_does_not_make_it_whole(server):
+    """일부만 확정한 목표를 다시 검증해도 빠진 일은 빠진 채다. 승인 화면과 증거가 계속 그렇게 말한다."""
+    new_policy(server, "t-1", '"policy", "review", "approval"', '"policy", "approval"')  # 모의 검토는 근거가 되지 못하므로 빼고, 나눈 일만 남긴다
+    play(server, [item("a"), item("b")], {"a": [[["crash", "모의 죽음"]]]})
+    gid = server.new_task()
+    approve_all(server, gid)
+    server.post(f"/tasks/{gid}/resume", partial=True)
+    assert approve_all(server, gid)["reason"] == "goal_partial"
+    assert not server.get(f"/tasks/{gid}/evidence")["ready"]
+    vid = server.post(f"/tasks/{gid}/verify", 201)["id"]
+    a = server.pending(vid, "final")
+    assert a["summary"]["goal"]["left"] == ["a"] and "빠진 일: a" in a["summary"]["warnings"][0]
+    server.post(f"/approvals/{a['id']}/approve")
+    assert server.wait(vid, "succeeded")["reason"] == "goal_partial"
+    for x in (gid, vid):
+        e = server.get(f"/tasks/{x}/evidence")
+        assert not e["ready"] and next(i for i in e["items"] if i["key"] == "goal")["status"] == "fail"
+
+
+@script
+def test_a_plain_plan_that_mentions_items_stays_one_line(server):
+    """응답의 모양을 설명하는 보통의 계획에 "items"가 나와도 나눈 계획으로 읽지 않는다."""
+    play(server, [item("a")], design=[[say('목록 응답을 더한다. 응답은 {"items": [...], "total": 3} 모양이다.')]])
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and not t["goal"] and sum(s["step"] == "design" for s in t["steps"]) == 1
+
+
+@script
+def test_three_parts_that_clash_are_redone_one_by_one(server):
+    """셋이 같은 파일에 한 줄씩 더한다. 부딪힌 둘을 함께 다시 하면 또 부딪히므로 하나씩 한다."""
+    both = "docs/both.md"
+    play(server, [item(k, paths=[f"docs/{k}.md", both]) for k in "abc"], {k: [[write(f"docs/{k}.md"), ["append", both, f"{k}\n"], say()]] for k in "abc"})
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded", (t["reason"], t["last_error"])
+    assert sorted(git(server.repo, "show", f"hn/{gid}:{both}").split()) == ["a", "b", "c"]
+
+
+def test_a_goal_stopped_while_merging_goes_back_to_the_unfinished_part(engine):  # noqa: F811
+    """합치다가 두 번째로 부딪혀 멈춘 목표를 재개하면, 같은 자리에서 또 멈추지 않고 남은 일로 돌아간다."""
+    goals = engine.goals
+    items = [{"id": k, "what": k, "paths": [f"{k}.md"], "done": "있다", "after": [], "check": []} for k in "ab"]
+    goals.plan, goals.state = lambda gid: items, lambda gid, items=None: [{"id": k, "state": s, "reason": "merge_conflict", "error": "", "resume_at": None, "after": [], "what": k} for k, s in (("a", "done"), ("b", "failed"))]
+    assert goals.merge("t1")["next"] == "work"
+
+
+@pytest.mark.server(scenario="script", HN_CRASH_AT="after_merge")
+def test_a_goal_whose_folder_was_lost_while_merging_is_rebuilt(server):
+    """합친 커밋은 적었는데 작업 폴더를 새로 만들지 못하고 죽었다. 합친 커밋에서 다시 만든다."""
+    play(server, [item("a"), item("b")])
+    gid = server.new_task()
+    with pytest.raises((httpx.HTTPError, AssertionError)):
+        approve_all(server, gid)
+    server.proc.wait(20)
+    git(server.repo, "worktree", "remove", "--force", str(server.data / "worktrees" / gid))
+    server.env["HN_CRASH_AT"] = ""
+    server.start()
+    server.post(f"/tasks/{gid}/resume")
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and {"docs/a.md", "docs/b.md"} <= files(server, gid), t["last_error"]
+
+
+@pytest.mark.server(scenario="script", HN_CRASH_AT="before_part_ref")
+def test_a_policy_change_while_handing_in_is_checked_again(server):
+    play(server, [item("a"), item("b", "a")])
+    gid = server.new_task()
+    with pytest.raises((httpx.HTTPError, AssertionError)):
+        approve_all(server, gid)
+    server.proc.wait(20)
+    server.env["HN_CRASH_AT"] = ""
+    server.start()
+    new_policy(server, "t-1", "sandbox_tasks = 256", "sandbox_tasks = 200")
+    server.post(f"/tasks/{gid}/resume")
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and parts(server, gid) == {"a": ["succeeded"], "b": ["succeeded"]}, t["last_error"]
+
+
+RULE = ('[[rule]]\nid = "TST-DOCS"\nversion = 1\ncategory = "security"\nkind = "path"\ntitle = "문서"\npaths = ["docs/"]\n'
+        'effect = "allow"\nreason = "문서"\nnext = "없음"\nverify = "자동"\n\n[[rule]]')
+
+
+@script
+def test_a_write_the_new_policy_no_longer_allows_is_asked_again(server):
+    """정책이 자동으로 허용했던 쓰기로 끝난 일은, 그 허용이 사라지면 끝난 것이 아니다. 다시 맡기고 이번에는 사람에게 묻는다."""
+    new_policy(server, "t-1", "[[rule]]", RULE)
+    play(server, [item("a"), item("b")], {"b": [[["sleep", "4"], write("docs/b.md"), say()]]})
+    gid = server.new_task()
+    asked = []
+    on = lambda tid, a: asked.append(a["subject"]) if a["kind"] == "tool" else None  # noqa: E731
+    server.post(f"/approvals/{server.pending(gid)['id']}/approve")
+    server.wait(gid, lambda t: states(t)["a"] == "done")
+    server.post(f"/tasks/{gid}/pause")
+    server.wait(gid, "stopped")
+    assert asked == []
+    new_policy(server, "t-2", RULE, "[[rule]]")
+    server.post(f"/tasks/{gid}/resume")
+    t = approve_all(server, gid, on)
+    assert t["state"] == "succeeded" and sorted(asked) == ["docs/a.md", "docs/b.md"], (asked, t["last_error"])
+
+
+@script
+def test_a_file_fixed_after_merging_is_named_before_approval(server):
+    both = "docs/both.md"
+    play(server, [item("a", paths=[both]), item("b", "a", paths=[both])], {k: [[["append", both, f"{k}\n"], say()]] for k in "ab"}, fix=[[write(both, "b\n"), say()]])
+    gid, seen = server.new_task(), []
+
+    def on(tid, a):
+        if a["kind"] == "final" and a["step"] != "split":
+            seen.append(server.get(f"/tasks/{tid}")["pending_approvals"][0]["summary"]["warnings"])
+            if len(seen) == 1:
+                server.post(f"/approvals/{a['id']}/rework", reason="고쳐 줘")
+                return False
+    assert approve_all(server, gid, on)["state"] == "succeeded"
+    assert not any("다시 고친" in w for w in seen[0]) and any("a의 docs/both.md" in w and "b의 docs/both.md" in w for w in seen[1])
 
 
 # ───────────── 서버 없이 ─────────────

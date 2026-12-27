@@ -47,7 +47,8 @@ def metrics(led, task_id) -> dict:
         if d["to"] in spans:
             spans["limit" if d.get("resume_at") else d["to"]] += (t1 - t0).total_seconds()  # 한도를 기다린 시간은 사람을 기다린 시간과 다르다
     aps = led.all("SELECT kind, step, state, reason, action, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
-    human = [a for a in aps if a["state"] in ("approved", "denied") and not (a["reason"] or "").startswith("policy:")]
+    parts = led.all("SELECT kind, step, state, reason, action, created_at, decided_at FROM approvals WHERE task_id IN (SELECT id FROM tasks WHERE goal_id=?)", task_id)
+    human = [a for a in [*aps, *parts] if a["state"] in ("approved", "denied") and not (a["reason"] or "").startswith("policy:")]
     roles = {}
     for c in led.all("SELECT step, started_at, ended_at FROM calls WHERE task_id=? AND ended_at IS NOT NULL AND state<>'released'", task_id):
         a, b = c["started_at"], c["ended_at"]
@@ -125,14 +126,14 @@ def write(mgr, task_id) -> None:
         "schema": 1, "task": task_id, "target": task["target"], "request": task["prompt"], "written_at": now(),
         "base_commit": task["base_commit"], "commit": commit, "tree": s["tree"], "branch": s["branch"], "tag": s["tag"],
         "verify_of": task["verify_of"], "artifacts": _artifacts(target["repo"], task["base_commit"], s["tree"]),
-        "test": {"command": target["test_cmd"], "tree": test["tree"], "ran_at": test["ended_at"], **s["test"]},
+        "test": {"command": [*target["test_cmd"], *(f"--ignore={x}" for x in s["test"].get("skipped", ()))], "tree": test["tree"], "ran_at": test["ended_at"], **s["test"]},
         "policy": s["policy"], "judgement": {k: s["judge"][k] for k in ("route", "why", "unresolved", "used", "limit")},
         "reviews": [{"role": r["role"], "verdict": r["verdict"], "tree": r["tree"], "summary": r["summary"], "unverified": r["unverified"],
                      "findings": [{k: f[k] for k in ("severity", "path", "line", "note")} for f in r["findings"]]} for r in s["reviews"]],
         "approvals": [{"id": a["id"], "kind": a["kind"], "subject": a["subject"], "state": a["state"], "action": a["action"],
                        "by": "정책" if (a["reason"] or "").startswith("policy:") else "사람" if a["state"] in ("approved", "denied") else "엔진",
                        "reason": a["reason"], "policy": a["policy_hash"], "at": a["decided_at"]}
-                      for a in led.all("SELECT * FROM approvals WHERE task_id=? ORDER BY created_at", task_id)],
+                      for a in led.all("SELECT * FROM approvals WHERE task_id=? OR task_id IN (SELECT id FROM tasks WHERE goal_id=?) ORDER BY created_at", task_id, task_id)],
         "accepted_risks": s["warnings"] + s["unverified"],
         "not_run": [{"what": "원격 빌드와 시험", "why": "확정할 때까지 요청하지 않음. 그 뒤의 원격 결과는 hnctl evidence에 나온다"}]
         + ([] if task["live"] else [{"what": "실제 AI 실행", "why": "모의 워커로 실행한 작업"}]),

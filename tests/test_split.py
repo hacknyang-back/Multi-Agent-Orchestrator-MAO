@@ -20,11 +20,11 @@ def check(items, tmp_path, exists=lambda p: p.startswith("tests/")):
 
 
 def test_a_plain_answer_is_not_a_split():
-    for text in ("계획: a.py에 함수를 더한다", "", None, "items를 정렬한다", '{"verdict": "pass"}'):
+    for text in ("계획: a.py에 함수를 더한다", "", None, "items를 정렬한다", '"items": 1', '응답은 {"items": [{"id": 1}], "total": 3} 모양이다', '{"verdict": "pass"}'):
         assert split.read(text) == (None, None)
 
 
-@pytest.mark.parametrize("text", ['{"items": []}', '{"items": "a"}', '{"items": [}', '{"items": [' + '1,' * 20000 + ']}', '"items": 1', '{"items": ' + "[" * 9000])
+@pytest.mark.parametrize("text", ['{"items": []}', '{"items": "a"}', '{"items": [}', '{"items": [' + '1,' * 20000 + ']}', '{"items": ' + "[" * 9000])
 def test_a_broken_split_is_refused_not_run_as_one_line(text):
     items, why = split.read(text)
     assert items is None and why

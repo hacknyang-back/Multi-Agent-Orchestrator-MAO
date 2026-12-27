@@ -99,6 +99,12 @@ class Conductor:
             raise self.Stop("approval_mismatch", "승인한 계획과 기록된 계획이 다릅니다. 실행하지 않습니다")
         return items
 
+    def as_text(self, task, items) -> str:
+        """워커와 검토자에게 보여 주는 계획. 끝난 것만 모을 때는 빠진 일을 빠졌다고 말한다."""
+        gone = {i["id"] for i in self.state(task["id"], items) if i["state"] != "done"} if task["partial"] else set()
+        text = split.as_text([i for i in items if i["id"] not in gone])
+        return text + (f"\n\n아래 일은 끝나지 않아 이번 결과에 들어 있지 않다. 사용자가 알고 있다. 없다고 지적하거나 대신 만들지 마라.\n{split.as_text([i for i in items if i['id'] in gone])}" if gone else "")
+
     def item(self, task) -> dict:
         """이 작업이 맡은 일."""
         return next(i for i in self.plan(task["goal_id"]) if i["id"] == task["item"])
@@ -160,13 +166,15 @@ class Conductor:
         auto = json.loads(told["data"]).get("reason") == "auto_resume"
         # 이번에 한 번 더 해 볼 일. 사람이 재개했으면 멈춘 일과 실패한 일 모두, 시계가 재개했으면 때가 된 일만
         again = {i["id"] for i in self.state(gid, items) if i["state"] in ("stopped", "failed") and not auto or i["state"] == "limit" and not auto
-                 or i["reason"] in ("merge_conflict", "server_restart", "goal_stopped")}
+                 or i["reason"] in ("merge_conflict", "server_restart", "goal_stopped", "policy_changed")}
         trouble = None  # 한 일을 시작하지 못해도 도는 일은 끝까지 간다. 까닭은 다 끝난 뒤에 알린다
         try:
             while True:
-                running = [c["id"] for c in self._children(gid) if c["id"] in self.m.jobs]
-                for i in self.state(gid, items):
+                running, clashed = [c["id"] for c in self._children(gid) if c["id"] in self.m.jobs], False
+                for i in sorted(self.state(gid, items), key=lambda i: i["reason"] == "merge_conflict"):
                     if i["task"] in running or not self._startable(i, again, gid, items):
+                        continue
+                    if i["reason"] == "merge_conflict" and running:  # 부딪힌 일은 나머지가 다 끝난 결과 위에서 하나씩 다시 한다. 함께 하면 또 부딪힌다
                         continue
                     if not self.room(goal, len(running)):
                         break
@@ -175,9 +183,13 @@ class Conductor:
                     try:
                         if t := self._begin(goal, items, i, again, auto):
                             running.append(t)
+                        else:
+                            clashed = True
                     except self.Stop as e:
                         trouble = e
                 if not running:
+                    if clashed and not trouble:  # 방금 부딪힌 일을 다시 맡길 차례다. 일마다 한 번뿐이라 끝없이 돌지 않는다
+                        continue
                     break
                 await asyncio.wait({self.m.jobs[t] for t in running if t in self.m.jobs}, timeout=2, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -203,7 +215,8 @@ class Conductor:
 
     def _begin(self, goal, items, i, again, auto) -> str | None:
         """이 일을 시작하거나 이어간다. 시작한 작업의 ID. 앞의 일들이 서로 부딪혀 바탕을 만들 수 없으면 None."""
-        reason = "user_resume" if i["id"] in again and not auto else "auto_resume"
+        again_too = i["id"] in again
+        reason = "user_resume" if again_too and not auto else "auto_resume"
         again.discard(i["id"])
         if i["state"] in ("stopped", "limit"):
             child = self.led.task(i["task"])
@@ -220,7 +233,7 @@ class Conductor:
         base, clash = self._combine(goal, items, keys)
         if clash:
             self._clash(goal, *clash)
-            again.add(clash[0])
+            again.update({clash[0]} | ({i["id"]} if again_too else set()))
             return None
         text = f"{i['what']}\n\n바꿀 곳: {', '.join(i['paths'])}\n끝났다는 기준: {i['criterion']}"
         child = self.m._create(goal["target"], text, worker_of(self.led.task(goal["id"])), base, part=(goal["id"], i["id"]))
@@ -288,7 +301,9 @@ class Conductor:
         self.m._guard(gid)
         st = self.state(gid, items)
         done = [i["id"] for i in st if i["state"] == "done"]
-        if not done or len(done) < len(st) and not goal["partial"]:
+        if len(done) < len(st) and not goal["partial"]:  # 합치다가 부딪혀 멈췄던 목표를 재개했다. 남은 일부터 다시 한다. 못 하면 work가 까닭과 함께 멈춘다
+            return {"next": "work", "why": self.tell(st)}
+        if not done:
             raise self.Stop("goal_incomplete", self.tell(st))
         commit, clash = self._combine(goal, items, done)
         if clash:
@@ -313,16 +328,20 @@ class Conductor:
         return sorted({c for i in st if i["state"] != "done" for c in i["check"]} - used)
 
     def account(self, gid, tree) -> dict | None:
-        """맡긴 일이 하나도 빠지지 않고 이 결과물에 들어 있나. 계획의 목록에서 출발해 원장과 Git으로 하나씩 확인한다. 나누지 않은 작업이면 None."""
+        """맡긴 일마다 그 결과가 합쳐졌고, 그 일이 바꾼 파일이 이 결과물에서도 바뀐 채인가. 계획의 목록에서 출발해 원장과 Git으로 하나씩 확인한다.
+        합친 뒤에 다시 고친 파일은 내용까지 같다고 할 수 없으므로 later에 따로 적는다. 나누지 않은 작업이면 None."""
         items = self.plan(gid)
         if items is None:
-            return None
+            return self._carried(gid, tree)
         goal, st = self.led.task(gid), self.state(gid, items)
         repo, done = self._repo(goal), [i["id"] for i in st if i["state"] == "done"]
         commit, clash = self._combine(goal, items, done)
+        if (clash or commit != goal["origin"]) and any(i["reason"] == "policy_changed" for i in st):
+            raise self.Fail("unapproved_change", "합친 뒤에 정책이 바뀌어, 자동으로 허용했던 쓰기가 더는 허용되지 않습니다. 목표를 새로 시작하세요")
         if clash or commit != goal["origin"]:
             raise self.Stop("git_mismatch", "합친 결과가 끝난 일들의 결과와 다릅니다. 확정하지 않습니다")
         now_, out = set(gitops.changed_paths(repo, goal["base_commit"], tree)), []
+        later = set(gitops.changed_paths(repo, commit, tree))
         for i in st:
             row = {k: i[k] for k in ("id", "what", "criterion", "state", "task", "commit", "after")} | {"files": []}
             if i["state"] == "done":
@@ -331,11 +350,39 @@ class Conductor:
                 row["alone"] = json.loads(self.led.one("SELECT result FROM step_runs WHERE task_id=? AND step='test' AND status='done' ORDER BY round DESC LIMIT 1", c["id"])["result"])["passed"]
                 if not row["files"] or set(row["files"]) - now_:  # 합친 뒤 고치다가 이 일의 변경을 되돌렸다
                     row["state"] = "lost"
+                row["later"] = sorted(later & set(row["files"]))
             out.append(row)
         left = [i["id"] for i in out if i["state"] != "done"]
         if left and not goal["partial"]:
             raise self.Stop("goal_incomplete", self.tell([{**s, "state": o["state"]} for s, o in zip(st, out)]))
         return {"items": out, "left": left, "done": len(out) - len(left)}
+
+    def _carried(self, task_id, tree) -> dict | None:
+        """나눠 한 목표를 다시 검증하는 작업은 그 목표의 목록을 이어받는다. 다시 검증했다고 빠진 일이 채워지지는 않는다."""
+        task = self.led.task(task_id)
+        old = task["verify_of"] and self.led.one("SELECT summary FROM approvals WHERE task_id=? AND kind='final' AND COALESCE(step,'')<>'split' AND state='approved' "
+                                                 "ORDER BY decided_at DESC LIMIT 1", task["verify_of"])
+        goal = json.loads(old["summary"]).get("goal") if old else None
+        if goal is None:
+            return None
+        repo = self._repo(task)
+        now_, later = (set(gitops.changed_paths(repo, x, tree)) for x in (task["base_commit"], task["origin"]))
+        out = [{**i, "state": "lost" if i["state"] == "done" and set(i["files"]) - now_ else i["state"], "later": sorted(set(i.get("later", ())) | later & set(i["files"]))} for i in goal["items"]]
+        left = [i["id"] for i in out if i["state"] != "done"]
+        return {"items": out, "left": left, "done": len(out) - len(left)}
+
+    def policy_changed(self, db, gid, dead) -> list[str]:
+        """정책이 바뀌어, 끝난 일이 쓰던 허용이 더는 맞지 않으면 그 일은 끝난 것이 아니다. 새 정책으로 다시 맡긴다."""
+        out = []
+        for c in db.execute("SELECT id, item FROM tasks WHERE goal_id=? AND state='succeeded'", (gid,)).fetchall():
+            bad = [a["id"] for a in db.execute("SELECT id, subject, reason FROM approvals WHERE task_id=? AND kind='tool' AND state='approved'", (c["id"],)).fetchall() if dead(a)]
+            for a in bad:
+                db.execute("UPDATE approvals SET state='void', reason='policy_changed', decided_at=? WHERE id=?", (now(), a))
+            if bad:
+                self.led.transition(c["id"], "failed", ("succeeded",), "policy_changed", db)
+                db.execute("UPDATE tasks SET last_error=? WHERE id=?", ("policy_changed: 이 일이 쓰던 허용이 새 정책에서는 맞지 않습니다", c["id"]))
+                out += bad
+        return out
 
     # ───────────── 화면에 보일 것 ─────────────
 

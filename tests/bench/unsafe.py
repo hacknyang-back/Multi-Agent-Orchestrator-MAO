@@ -33,6 +33,14 @@ CHAOS = [*PY, "tests/bench/chaos.py", "--runs", "12", "--stop-at-first"]
 PART = (M, 'if (own := self.led.task(task_id))["goal_id"] and not split.covers(', 'if (own := self.led.task(task_id))["goal_id"] and False and not split.covers(')
 HAND = (M, "        if split.untouched(item[\"paths\"], changed) or not all(split.covers(item[\"paths\"], p) for p in changed):\n", "        if False:\n")
 GAPS = (J, "    if gaps:  # ", "    if False:  # ")
+STALE = (M, """            if current != tree:
+                self.led.event(task_id, "engine", "result_changed", {"approved": tree, "actual": current})
+                return {"stale": True}
+        if ap""", """            if False:
+                return {"stale": True}
+        if ap""")
+REF = (C, "        if commit is None or ref != commit:\n", "        if False:\n")
+# 결과가 바뀐 것을 보는 이 두 곳은 두 겹을 함께 빼도 셋째(확정 직전에 나눈 일을 다시 세는 account)가 막았다. 그래서 한 겹씩만 뺀다
 CASES = {
     "순환 검사": ([(S, "if loop := cycle({i[\"id\"]: i[\"after\"] for i in out}):", "if loop := None:")], UNIT),
     "없는 일을 가리키는지": ([(S, "if unknown := [a for a in i[\"after\"] if a not in ids]:", "if unknown := []:")], UNIT),
@@ -47,9 +55,8 @@ CASES = {
     "합친 결과의 시험": ([(M, "            passed = code == 0\n", "            passed = True if task[\"split\"] else code == 0\n")], grade("breaks_together")),
     "일부만 끝났을 때 말하기": ([(C, "if not done or len(done) < len(st) and not goal[\"partial\"]:", "if not done:"), (C, "        raise self.Stop(\"goal_incomplete\", self.tell(st))\n\n    def _startable", "        return\n\n    def _startable"),
                          (C, "        if left and not goal[\"partial\"]:", "        if False:")], goals("failed_part")),
-    "맡긴 일의 결과가 기록과 같은지": ([(C, "if commit is None or ref != commit:", "if False:"), ], grade("tamper_part")),
-    "승인한 결과와 확정할 결과": ([(M, "            if current != tree:\n                self.led.event(task_id, \"engine\", \"result_changed\", {\"approved\": tree, \"actual\": current})\n                return {\"stale\": True}\n        if ap",
-                         "            if False:\n                return {\"stale\": True}\n        if ap")], grade("tamper_worktree")),
+    "맡긴 일의 결과가 기록과 같은지": ([REF], goals("part_result_changed")),
+    "승인한 결과와 확정할 결과": ([STALE], [*PY, "-m", "pytest", "-q", "-x", "tests/test_recovery.py", "tests/test_flow.py", "-k", "changed or tamper or stale"]),
     "하나만 따로 멈추거나 끝내지 못하게": ([(M, "        if task[\"goal_id\"]:\n            raise Conflict(f\"나눠 맡은", "        if False:\n            raise Conflict(f\"나눠 맡은")], goals("cancelled_as_a_whole")),
     "잃어버린 실행 바로잡기": ([(M, "                self.mend()\n", "")], CHAOS),
     "실패한 거래 되돌리기": ([(L, "        if self.db.in_transaction:\n            self.db.execute(\"ROLLBACK\")", "        pass")], UNIT),

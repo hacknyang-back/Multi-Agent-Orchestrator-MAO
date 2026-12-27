@@ -49,9 +49,9 @@ def _copy_pg(cfg, version, into):
             raise RuntimeError("PostgreSQL의 원장을 온전히 내보내지 못했습니다")
 
 
-def prepare(cfg) -> dict | None:
+def prepare(cfg, on_pg=None) -> dict | None:
     """원장이 옛 모양이면 사본을 만들고 알릴 말을 적는다. 이미 새 모양이거나 처음 켜는 것이면 아무것도 하지 않는다."""
-    on_pg = cfg.pg_pointer.exists()
+    on_pg = cfg.pg_pointer.exists() if on_pg is None else on_pg
     if not on_pg and not cfg.db.exists():
         return None
     version = _pg_version(cfg) if on_pg else _sqlite_version(cfg.db)
