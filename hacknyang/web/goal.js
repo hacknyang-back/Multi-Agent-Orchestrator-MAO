@@ -32,7 +32,7 @@ export function make({ el, api, once, clip, clock, because }) {
     if (a?.step === "split" && t.state === "waiting_approval") return ["일을 이렇게 나눠도 될지 결정하세요", "승인하면 서로 기다리지 않아도 되는 일부터 함께 시작합니다."];
     if (ask) return [`나눠 맡은 일 '${ask.item}'의 에이전트가 파일을 쓰려고 허락을 기다립니다`, `${t.goal.asks.length > 1 ? `모두 ${t.goal.asks.length}건입니다. ` : ""}내용을 보고 승인하거나 거절하세요.`];
     if (t.state === "running" && t.step === "work#0" && parts) return [`나눠 맡은 일 ${parts.length}개 가운데 ${parts.length - left.length}개를 끝냈습니다`, free];
-    if (t.state === "succeeded" && t.reason === "goal_partial") return ["끝난 일만 확정했습니다. 아직 완료가 아닙니다", `남은 일 ${left.length}개: ${left.join(", ")}`];
+    if (t.state === "succeeded" && t.reason === "goal_partial") return ["끝난 일만 확정했습니다. 아직 완료가 아닙니다", parts ? `남은 일 ${left.length}개: ${left.join(", ")}` : "남은 일은 처음 목표의 화면에 있습니다."];
     if (t.goal?.goal && t.state === "succeeded") return ["맡은 일을 끝내 목표에 넘겼습니다", "저장소에는 합친 결과를 승인한 뒤에 들어갑니다."];
     return null;
   }

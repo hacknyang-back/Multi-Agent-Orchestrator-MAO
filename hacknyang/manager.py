@@ -1491,7 +1491,8 @@ class Manager:
             warnings.append("두 검토의 판정이 서로 다릅니다")
         goal = self.goals.account(task_id, tree)  # 계획의 목록에서 출발해 빠진 일이 없는지 센다. 빠졌으면 여기서 멈춘다
         if goal and goal["left"]:
-            warnings.insert(0, f"일부만 끝났습니다. 일 {len(goal['items'])}개 가운데 {goal['done']}개만 들어 있습니다. 빠진 일: {', '.join(goal['left'])}"
+            warnings.insert(0, (f"일부만 끝난 목표를 다시 검증합니다. 그 목표에서 끝나지 않은 일: {', '.join(goal['left'])}" if task["verify_of"] else
+                                f"일부만 끝났습니다. 일 {len(goal['items'])}개 가운데 {goal['done']}개만 들어 있습니다. 빠진 일: {', '.join(goal['left'])}")
                             + (f". 빠진 일의 시험은 돌리지 않았습니다: {', '.join(test['skipped'])}" if test.get("skipped") else ""))
         if goal and (again := [f"{i['id']}의 {', '.join(i['later'])}" for i in goal["items"] if i["state"] == "done" and i["later"]]):
             warnings.append(f"맡은 일이 끝난 뒤 합친 자리에서 다시 고친 파일이 있습니다: {'; '.join(again)}. 그 일의 내용이 남아 있는지 diff에서 확인하세요")
@@ -1619,8 +1620,12 @@ class Manager:
         test, pol, j = (json.loads(self.led.one("SELECT result FROM step_runs WHERE task_id=? AND step=? AND status='done' ORDER BY round DESC LIMIT 1", task_id, s)["result"])
                         for s in ("test", "policy", "judge"))
         item = self.goals.item(task)
-        if self.led.one("SELECT 1 FROM side_effects WHERE task_id=? AND key='part' AND status='intended'", task_id) and gitops.ref_sha(repo, f"refs/hn-parts/{task_id}") is None:
-            with self.led.tx() as db:  # 의도만 적고 죽었고 실제로 생긴 것이 없다. 지금 확인한 것으로 다시 적는다
+        half = self.led.one("SELECT intent FROM side_effects WHERE task_id=? AND key='part' AND status='intended'", task_id)
+        if half and (old := json.loads(half["intent"]))["tree"] != tree:  # 넘기다가 죽은 뒤 결과가 달라졌다. 옛 의도를 거두고 지금 확인한 것을 넘긴다
+            ref = gitops.ref_sha(repo, old["ref"])
+            if ref and ref == gitops.commit_tree(repo, old["tree"], old["parent"], old["message"], old["date"]):
+                gitops.drop_ref(repo, old["ref"], ref)
+            with self.led.tx() as db:
                 db.execute("DELETE FROM side_effects WHERE task_id=? AND key='part' AND status='intended'", (task_id,))
                 self.led._event(db, task_id, "engine", "side_effect", {"key": "part", "status": "withdrawn"})
         if pol["policy_hash"] != eff.hash:  # 멈춘 사이 정책이 바뀌었다. 새 정책으로 다시 확인한다

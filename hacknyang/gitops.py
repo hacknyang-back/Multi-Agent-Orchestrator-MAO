@@ -60,7 +60,7 @@ def _wt(repo, path: Path) -> list[str]:
 
 def add_worktree(repo, path: Path, base: str):
     if not path.exists():
-        git(repo, "worktree", "add", "--detach", str(path), base)
+        git(repo, "worktree", "add", "-f", "--detach", str(path), base)  # -f: 폴더는 지웠지만 Git의 기록이 남은 채 죽었어도 다시 만든다
     _wt(repo, path)
 
 
@@ -205,6 +205,11 @@ def commit_tree(repo, tree, parent, message, date) -> str:
     """날짜·신원을 고정하므로 같은 입력이면 같은 커밋 SHA가 나온다(재실행해도 중복 커밋 없음)."""
     return git(repo, "commit-tree", tree, "-p", parent, "-m", message,
                env={"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date})
+
+
+def drop_ref(repo, ref, sha):
+    """우리가 만든 것(sha)일 때만 지운다."""
+    git(repo, "update-ref", "-d", ref, sha)
 
 
 def create_ref(repo, ref, sha):

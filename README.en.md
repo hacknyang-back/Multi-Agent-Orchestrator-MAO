@@ -46,6 +46,16 @@ The HackNyang cats show what is happening right now, in the same office as on th
 
 ![Dock, seen from behind, carries an orb back to its seat while Prompt waits for approval at your desk. A web of knowledge glows above Neo and the book](docs/images/office-walking.webp)
 
+### Splitting a big goal
+
+You approve the plan first. Independent items then run at the same time, and the office shows what each cat is doing. Real screens, taken with the mock worker.
+
+![Cat office: Archon conducts while Dock implements slugify and Cube implements titles; two approvals are waiting](docs/images/office-together.webp)
+
+| Approving the plan | Where each item stands |
+|---|---|
+| <img src="docs/images/goal-plan-mobile.webp" width="300" alt="Phone-width screen listing three items with their paths, done criteria and dependencies, and an approve button"> | <img src="docs/images/goal-parts-mobile.webp" width="300" alt="Phone-width screen: two of three items wait for write approval and one waits for the others"> |
+
 ### Task screens
 
 All screenshots show the real MAO with **local stub servers** in place of the AI providers, working on a practice repository. The user interface is currently Korean only.

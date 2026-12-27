@@ -53,7 +53,7 @@ CASES = {
     "앞의 일이 실패하면 멈추기": ([(C, 'me["state"] = "blocked" if any(s in dead for s in front) else "ready" if all(s == "done" for s in front) else "waiting"', 'me["state"] = "ready"')], goals("failed_part or merged_and")),
     "부딪힘 알아채기": ([(C, "            if bad:\n                return None", "            if False:\n                return None")], goals("clash")),
     "합친 결과의 시험": ([(M, "            passed = code == 0\n", "            passed = True if task[\"split\"] else code == 0\n")], grade("breaks_together")),
-    "일부만 끝났을 때 말하기": ([(C, "if not done or len(done) < len(st) and not goal[\"partial\"]:", "if not done:"), (C, "        raise self.Stop(\"goal_incomplete\", self.tell(st))\n\n    def _startable", "        return\n\n    def _startable"),
+    "일부만 끝났을 때 말하기": ([(C, "if len(done) < len(st) and not goal[\"partial\"]:", "if False:"), (C, "        raise self.Stop(\"goal_incomplete\", self.tell(st))\n\n    def _startable", "        return\n\n    def _startable"),
                          (C, "        if left and not goal[\"partial\"]:", "        if False:")], goals("failed_part")),
     "맡긴 일의 결과가 기록과 같은지": ([REF], goals("part_result_changed")),
     "승인한 결과와 확정할 결과": ([STALE], [*PY, "-m", "pytest", "-q", "-x", "tests/test_recovery.py", "tests/test_flow.py", "-k", "changed or tamper or stale"]),

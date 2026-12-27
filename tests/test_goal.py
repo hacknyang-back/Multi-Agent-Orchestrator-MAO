@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -280,7 +281,7 @@ def test_verifying_a_partial_goal_again_does_not_make_it_whole(server):
     assert not server.get(f"/tasks/{gid}/evidence")["ready"]
     vid = server.post(f"/tasks/{gid}/verify", 201)["id"]
     a = server.pending(vid, "final")
-    assert a["summary"]["goal"]["left"] == ["a"] and "빠진 일: a" in a["summary"]["warnings"][0]
+    assert a["summary"]["goal"]["left"] == ["a"] and "끝나지 않은 일: a" in a["summary"]["warnings"][0]
     server.post(f"/approvals/{a['id']}/approve")
     assert server.wait(vid, "succeeded")["reason"] == "goal_partial"
     for x in (gid, vid):
@@ -308,6 +309,22 @@ def test_three_parts_that_clash_are_redone_one_by_one(server):
     assert sorted(git(server.repo, "show", f"hn/{gid}:{both}").split()) == ["a", "b", "c"]
 
 
+@script
+def test_what_waits_for_a_redone_part_starts_on_top_of_the_same_ground(server):
+    """b는 a와 부딪혀 a와 d 위에서 다시 만들어진다. b를 기다리던 c의 바탕에도 d가 있어야 한다. 아니면 c는 영영 시작하지 못한다."""
+    f, lines = "docs/f.txt", [f"line {n}" for n in range(1, 31)]
+
+    def text(**new):
+        return "\n".join(new.get(f"n{n}", x) for n, x in enumerate(lines, 1)) + "\n"
+    (server.repo / "docs").mkdir(exist_ok=True)
+    (server.repo / f).write_text(text())
+    play(server, [item("a", paths=[f]), item("b", paths=[f]), item("c", "a", "b"), item("d", paths=[f])],
+         {"a": [[write(f, text(n1="A")), say()]], "b": [[write(f, text(n1="B", n30="B")), say()]], "d": [[["sleep", "6"], write(f, text(n30="D")), say()]]})
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and "docs/c.md" in files(server, gid), (t["last_error"], parts(server, gid))
+
+
 def test_a_goal_stopped_while_merging_goes_back_to_the_unfinished_part(engine):  # noqa: F811
     """합치다가 두 번째로 부딪혀 멈춘 목표를 재개하면, 같은 자리에서 또 멈추지 않고 남은 일로 돌아간다."""
     goals = engine.goals
@@ -324,7 +341,7 @@ def test_a_goal_whose_folder_was_lost_while_merging_is_rebuilt(server):
     with pytest.raises((httpx.HTTPError, AssertionError)):
         approve_all(server, gid)
     server.proc.wait(20)
-    git(server.repo, "worktree", "remove", "--force", str(server.data / "worktrees" / gid))
+    shutil.rmtree(server.data / "worktrees" / gid)  # 폴더만 지우고 죽었다. Git은 아직 있는 줄 안다
     server.env["HN_CRASH_AT"] = ""
     server.start()
     server.post(f"/tasks/{gid}/resume")
@@ -355,19 +372,19 @@ RULE = ('[[rule]]\nid = "TST-DOCS"\nversion = 1\ncategory = "security"\nkind = "
 def test_a_write_the_new_policy_no_longer_allows_is_asked_again(server):
     """정책이 자동으로 허용했던 쓰기로 끝난 일은, 그 허용이 사라지면 끝난 것이 아니다. 다시 맡기고 이번에는 사람에게 묻는다."""
     new_policy(server, "t-1", "[[rule]]", RULE)
-    play(server, [item("a"), item("b")], {"b": [[["sleep", "4"], write("docs/b.md"), say()]]})
+    play(server, [item("a"), item("b", paths=["src/textkit/b.py"])])
     gid = server.new_task()
     asked = []
     on = lambda tid, a: asked.append(a["subject"]) if a["kind"] == "tool" else None  # noqa: E731
     server.post(f"/approvals/{server.pending(gid)['id']}/approve")
-    server.wait(gid, lambda t: states(t)["a"] == "done")
+    server.wait(gid, lambda t: states(t) == {"a": "done", "b": "asking"})
     server.post(f"/tasks/{gid}/pause")
     server.wait(gid, "stopped")
     assert asked == []
     new_policy(server, "t-2", RULE, "[[rule]]")
     server.post(f"/tasks/{gid}/resume")
     t = approve_all(server, gid, on)
-    assert t["state"] == "succeeded" and sorted(asked) == ["docs/a.md", "docs/b.md"], (asked, t["last_error"])
+    assert t["state"] == "succeeded" and sorted(asked) == ["docs/a.md", "src/textkit/b.py"], (asked, t["last_error"])
 
 
 @script

@@ -230,6 +230,8 @@ class Conductor:
                 return child["id"]
         redo = i["reason"] == "merge_conflict"  # 다른 일과 부딪혔다. 나머지를 다 합친 결과 위에서 다시 한다
         keys = [x["id"] for x in self.state(goal["id"], items) if x["state"] == "done"] if redo else split.upstream(items, i["id"])
+        if not redo and any(c["item"] in keys and c["reason"] == "merge_conflict" for c in self._children(goal["id"])):
+            keys = [x["id"] for x in self.state(goal["id"], items) if x["state"] == "done"]  # 앞의 일이 다른 일들 위에서 다시 만들어졌다. 그 바탕까지 함께 있어야 합쳐진다
         base, clash = self._combine(goal, items, keys)
         if clash:
             self._clash(goal, *clash)
@@ -303,8 +305,10 @@ class Conductor:
         done = [i["id"] for i in st if i["state"] == "done"]
         if len(done) < len(st) and not goal["partial"]:  # 합치다가 부딪혀 멈췄던 목표를 재개했다. 남은 일부터 다시 한다. 못 하면 work가 까닭과 함께 멈춘다
             return {"next": "work", "why": self.tell(st)}
-        if not done:
-            raise self.Stop("goal_incomplete", self.tell(st))
+        if not done:  # 끝난 것만 모으려 했는데 정책이 바뀌어 끝난 일이 하나도 남지 않았다. 남은 일을 하는 데로 돌아간다
+            with self.led.tx() as db:
+                db.execute("UPDATE tasks SET partial=0, updated_at=? WHERE id=?", (now(), gid))
+            return {"next": "work", "why": self.tell(st)}
         commit, clash = self._combine(goal, items, done)
         if clash:
             self._clash(goal, *clash)
@@ -360,13 +364,13 @@ class Conductor:
     def _carried(self, task_id, tree) -> dict | None:
         """나눠 한 목표를 다시 검증하는 작업은 그 목표의 목록을 이어받는다. 다시 검증했다고 빠진 일이 채워지지는 않는다."""
         task = self.led.task(task_id)
-        old = task["verify_of"] and self.led.one("SELECT summary FROM approvals WHERE task_id=? AND kind='final' AND COALESCE(step,'')<>'split' AND state='approved' "
+        old = task["verify_of"] and self.led.one("SELECT summary, input_hash FROM approvals WHERE task_id=? AND kind='final' AND COALESCE(step,'')<>'split' AND state='approved' "
                                                  "ORDER BY decided_at DESC LIMIT 1", task["verify_of"])
         goal = json.loads(old["summary"]).get("goal") if old else None
         if goal is None:
             return None
         repo = self._repo(task)
-        now_, later = (set(gitops.changed_paths(repo, x, tree)) for x in (task["base_commit"], task["origin"]))
+        now_, later = (set(gitops.changed_paths(repo, x, tree)) for x in (task["base_commit"], old["input_hash"]))
         out = [{**i, "state": "lost" if i["state"] == "done" and set(i["files"]) - now_ else i["state"], "later": sorted(set(i.get("later", ())) | later & set(i["files"]))} for i in goal["items"]]
         left = [i["id"] for i in out if i["state"] != "done"]
         return {"items": out, "left": left, "done": len(out) - len(left)}
