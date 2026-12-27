@@ -180,7 +180,16 @@ git -C ~/hn-poc-target log --all --oneline --decorate
 - `stopped` 이유 예: `user_pause`, `server_restart`, `runner_exit`(워커가 답을 마치지 못하고 끝남), `approval_timeout`(30분), `session_missing`, `worktree_missing`,
   `usage_limit`(구독 한도. 시각을 알면 스스로 이어감), `paid_credit`, `login_required`, `git_error`, `step_timeout`, `test_infra_error`, `no_tests`(돌릴 시험이 하나도 없음), `record_failed`(디스크가 차는 등으로 기록하지 못하고 멈춤), `budget_exhausted`, `cost_unknown`(비용을 받지 못한 호출 뒤 다음 유료 호출 보류). `failed` 이유: `rework_limit`, `unapproved_change`.
   나눠 맡은 목표: `goal_incomplete`(끝나지 않은 일이 있음), `plan_rejected`(쓸 수 있는 계획이 나오지 않음), `merge_conflict`(다시 해도 부딪힘), `goal_stopped`(목표가 멈춰 함께 멈춘 일). 일부만 확정한 목표는 `succeeded (goal_partial)`이고 빠진 일이 화면과 증거에 남습니다.
-- **새 판이 원장의 모양을 바꾸기 전에** 원장과 그래프의 사본을 `data/backup-v<옛 번호>-<시각>/`에 만들고, 첫 화면과 `hnctl board`가 한 번 알립니다. 사본을 만들지 못하면 원장에 손대지 않고 서버를 켜지 않습니다. 이전 판으로 돌아가려면 서버를 끄고 그 폴더의 파일을 `data/`에 되돌려 놓습니다. 올린 뒤의 기록은 사라집니다.
+- **새 판이 원장의 모양을 바꾸기 전에** 원장과 그래프의 사본을 `data/backup-v<옛 번호>-<시각>/`에 만들고, 첫 화면과 `hnctl board`가 한 번 알립니다. 사본을 만들지 못하면 원장에 손대지 않고 서버를 켜지 않습니다. 이전 판으로 돌아가는 방법:
+
+  ```bash
+  # 서버를 끈 뒤. 지금 원장을 지우지 말고 옆으로 옮긴다(-wal 파일이 남아 있으면 옛 원장에 섞인다)
+  mkdir data/after-upgrade && mv data/hacknyang.db* data/checkpoints.db* data/after-upgrade/
+  cp data/backup-v7-<시각>/*.db data/
+  git switch --detach v0.4.0 && ./bootstrap.sh
+  ```
+
+  올린 뒤의 기록은 옛 판에서 보이지 않습니다. 올린 뒤 만든 커밋과 태그는 저장소에 그대로 있습니다. PostgreSQL을 쓰고 있었다면 이 방법을 쓰지 않습니다(사본은 읽어 볼 수 있는 SQLite 파일입니다).
 
 ### PostgreSQL로 옮기기 (선택)
 

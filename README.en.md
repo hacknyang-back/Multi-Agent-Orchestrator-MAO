@@ -5,7 +5,7 @@
   <p>AI agents design, implement and review. <b>A person decides what actually changes.</b></p>
   <p><a href="README.md">한국어</a> · English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.4.0-d4af37" alt="version 0.4.0">
+    <img src="https://img.shields.io/badge/version-0.5.0-d4af37" alt="version 0.5.0">
     <img src="https://img.shields.io/badge/Ubuntu-22.04_LTS-E95420?logo=ubuntu&logoColor=white" alt="Ubuntu 22.04 LTS">
     <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
     <img src="https://img.shields.io/badge/bind-127.0.0.1-555" alt="loopback only">
@@ -22,11 +22,13 @@
 ## What it does
 
 Ask for one feature in a small repository and MAO takes it along a single path: **design → implement → independent tests → policy check → two independent reviews → verdict → final human approval → local commit and tag.**
+**Archon splits a big goal into small items**, gives independent items to several agents at the same time, merges the results, tests the merged result again and asks you once.
 The browser and the terminal client (`hnctl`) work on the same tasks.
 
 | | |
 |---|---|
 | **A person decides** | Every file write is approved or denied; the reason for a denial goes back to the agent. Only a person finalizes a result. |
+| **Split and run together** | You approve the plan and the merged result. Every item has its own work folder and cannot write outside its own paths. If anything is missing, MAO says what is left instead of "done". |
 | **Subscriptions first** | Uses the official tools of your Claude and ChatGPT subscriptions. It **never switches to a paid API or extra credits by itself.** |
 | **Usage limits** | When a subscription hits its limit, the other subscription worker takes over, or MAO waits for the reset and resumes on its own. |
 | **Isolation** | Workers and tests run in separate sandboxes with no network. If isolation is unavailable, nothing runs. |
@@ -72,7 +74,9 @@ Reviews produced by a stand-in stay **unverified** even after the result is fina
 
 ```mermaid
 flowchart LR
-  A[Request] --> B[Design] --> C[Implement]
+  A[Request] --> B[Design]
+  B -- small task --> C[Implement]
+  B -- big goal --> P{{Plan approval}} --> W1[Item 1] & W2[Item 2] & W3[Item 3] --> M[Merge] --> D
   C -. file write .-> H1{{Human approval}}
   C --> D[Tests] --> E[Policy check]
   E --> F[Code review]
@@ -143,17 +147,19 @@ This is a **personal tool** for using your own subscriptions, not for serving ot
 
 ## Verification and limits
 
-| Suite | Result (v0.4.0) |
+| Suite | Result (v0.5.0) |
 |---|---|
-| Automated tests, SQLite | 436 of 436 passed, 0 failed, 0 skipped (Ubuntu 22.04 VM) |
-| Automated tests, PostgreSQL | Not run for this version (storage is unchanged). For v0.2.0, only the 165 tests touched by that change: 161 passed, 2 skipped, 2 failed because of the test environment ([details](docs/VERIFICATION.md), Korean) |
+| Automated tests, SQLite | @@TESTS_EN@@ (Ubuntu 22.04 VM) |
+| Answer-sheet grading: 300 goals split among mock workers, including workers that lie, edit files they were not given, return nothing or never stop, and results changed after approval | @@GRADE_EN@@ |
+| Overlapping faults: server kill, worker death, usage limit, full disk, cancel | @@CHAOS_EN@@ |
+| Automated tests, PostgreSQL | Only the split-goal and migration tests were run, and passed. The full suite was not run |
 | External AI calls · real account sign-ins | **0** |
 
 Passing these tests is not a live-account pass. See [verification](docs/VERIFICATION.md) (Korean).
 
 **Current limits**
 - Real subscription accounts, real model quality and real limit or billing signals are unverified
-- Runs a fixed 8-step flow; it does not split a goal into many tasks
+- Splitting has only been tested with mock workers. How well real models split work, and how much of a subscription limit that uses, is unknown
 - No per-role worker assignment or local LLM yet; real remote Windows builds are unverified
 - Checked on one Ubuntu 22.04 setup and on Chromium only
 
