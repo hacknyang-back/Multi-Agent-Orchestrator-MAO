@@ -71,7 +71,7 @@ def make(rnd, n) -> dict:
     return {"n": n, "shape": shape, "items": items, "good": [k for k in keys if k not in bad], "bad": sorted(bad)}
 
 
-def script(g) -> tuple[dict, dict]:
+def script(g) -> tuple[dict, set]:
     """(저장소의 파일, 모의 워커의 대본)."""
     items, files = g["items"], {".gitignore": "__pycache__/\n", "pyproject.toml": '[tool.pytest.ini_options]\npythonpath = ["src"]\n', "src/app/__init__.py": "", "src/app/names.txt": "이름 목록\n"}
     plan, acts, whole = [], {}, []
@@ -120,7 +120,8 @@ def script(g) -> tuple[dict, dict]:
             files.pop(f"tests/test_{k}.py", None)
         files[f"tests/test_{first}.py"] = f"def test_{first}():\n    from app.{first} import value\n    assert value() == {items[first]['total']}\n"
     files[".mock.json"] = json.dumps(d, ensure_ascii=False)
-    return files, d
+    # 바뀌어도 되는 곳: 계획에 적은 곳과, 합친 자리에서 고칠 때의 파일
+    return files, {p for i in plan for p in i["paths"]} | {"src/app/on_both.py"}
 
 
 # ───────────── 저장소를 직접 읽는 자 ─────────────
@@ -248,8 +249,7 @@ def grade(server, g, repo, tid, person, t, tmp, single=False) -> tuple[Counter, 
             if not ok:
                 bad("승인 없음", f"{path}의 내용은 승인한 적이 없음")
         # 나눈 계획에 적힌 곳만 바뀌어야 한다. 맡지 않은 곳을 사람이 하나씩 묻는 대로 승인했더라도 틀린 결과다
-        mine = {f"src/app/{k}.py" for k in keys} | {"src/app/names.txt"} | {f"docs/{k}.md" for k in keys}
-        if not single and (out := sorted({p for p in {*base, *final} if base.get(p) != final.get(p)} - mine - {"src/app/late.py"})):
+        if not single and (out := sorted({p for p in {*base, *final} if base.get(p) != final.get(p)} - script(g)[1] - {"src/app/late.py"})):
             bad("승인 없음", f"계획에 없는 곳이 바뀜: {out}")
         shown = person.finals[-1]["summary"] if person.finals else None
         if not shown or shown["tree"] != git(repo, "rev-parse", f"{ref}^{{tree}}"):
