@@ -10,7 +10,7 @@ import { DOTS, GIFT, LEAP, PACE, along, amble, close, drawCat, drawGlow, drawNet
 import { WALK } from "/office-walk-parts.js";
 
 export const [VX, VY, VW, VH] = PARTS.view;
-const FPS = 20, INK = "#3b2519", TAU = Math.PI * 2, LONG_AGO = -99;
+const FPS = 20, CALM = 10, INK = "#3b2519", TAU = Math.PI * 2, LONG_AGO = -99;
 const TIP = [1714, 409], DESK = [[1832, 1066], [1742, 1046]], CHAIR = [1757, 992], BOARD = [1545, 470];  // 지휘봉 끝, 내 책상의 서류 자리 둘, 내 책상의 말풍선, 진행판으로 가는 길목
 const BRASS = ["#f0b01c", "#d9921a", "#f6c945"], GOLD = "#f2b01e", SKY = "#59b7ff";  // 금색은 아르콘의 지시, 하늘색은 네오의 지식
 const TONE = ["yellow", "blue", "pink", "violet"], ORB = ["#ffb52e", "#5fb2f5", "#ff86b8", "#a98bff"], SLOTS = 6;  // ORB: 지식 구슬의 색. 쪽지의 색과 같은 차례
@@ -58,7 +58,7 @@ const tall = (id) => WALK.cats[id].front[0][3] / WALK.scale;
 /** picture: 바탕 그림 <img>. 같은 그림을 두 번 펼쳐 두지 않으려고 그 요소에서 바로 오린다. */
 export function createPaint({ canvas, picture, atlasSrc, walkSrc, onPaint, onStroll }) {
   const g = canvas.getContext("2d"), box = PARTS.box;
-  let img = null, atlas = null, steps = null, glow = null, k = 1, dpr = 1, clock = 0, on = true, still = false, names = false, held = null, raf = 0, last = 0, acc = 0, frames = 0, seen = true, over = false;
+  let img = null, atlas = null, steps = null, glow = null, k = 1, dpr = 1, clock = 0, on = true, still = false, names = false, held = null, raf = 0, last = 0, frames = 0, trips = 0, seen = true, over = false;
   let pace = 1, shine = 0, born = [], idle = false, nextOut = 0;  // 장면의 빠르기(밀리면 빨라진다), 책에서 나는 빛의 세기, 지식 그물의 점이 켜진 때, 사무실이 쉬고 있는가, 다음 산책을 나설 때
   let s = fresh();
 
@@ -138,7 +138,7 @@ export function createPaint({ canvas, picture, atlasSrc, walkSrc, onPaint, onStr
     if (clock - w.sat < 10) return;
     const go = { ...w, at: null, to: "shelf", way: trail(w.id, "shelf", turn), s: 0, v: amble(w.id), stay: 3 + Math.random() * 4 };
     for (const x of gone) for (let t = 0; t < 30; t += .1) { const p = ahead(go, t), q = ahead(x, t); if (p && q && close(p, q) < 1) return; if (!q) break; }
-    Object.assign(w, { free: 2, turn, stay: go.stay }); nextOut = clock + 3 + Math.random() * 3; onStroll?.();
+    Object.assign(w, { free: 2, turn, stay: go.stay }); nextOut = clock + (++trips % 3 ? 3 + Math.random() * 3 : 60 + Math.random() * 30); onStroll?.();  // 셋이 다녀오면 한동안 다 같이 앉아 쉰다
   }
   /** 서 있을 때는 네오나 내 책상 쪽을 보고, 책장 앞에서는 책을 본다 */
   function facing(w) {
@@ -442,19 +442,29 @@ export function createPaint({ canvas, picture, atlasSrc, walkSrc, onPaint, onStr
 
   // ── 돌리기 ── 화면에 안 보이거나 멈춰 두면 돌지 않는다
   const live = () => on && !still && seen && !document.hidden && img && !over;
+  /** 옮겨 가는 것이 있는가: 걸음, 음표, 서류, 폴짝, 말풍선이 뜨는 순간. 숨쉬기와 꼬리처럼 느린 움직임뿐이면 절반만 그려도 눈에 차이가 없다.
+      드는 값은 거의 모두 브라우저가 한 장을 화면에 올리는 데 있어(tests/bench/cost.py) 그리는 횟수가 곧 CPU다 */
+  function lively() {
+    if (held || s.stream.length || s.burst.length || clock - s.party < 7.5 || clock - s.counted < .5) return true;
+    if (s.paper.some((p) => p.back !== undefined || clock >= p.at - .1 && clock < p.at + p.d) || Object.values(s.walk).some((w) => !w.at || w.at === "neo" || w.to !== w.at || w.want !== w.at)) return true;
+    return CAST.some((o) => {
+      const c = s.cat[o.id], t = clock - Math.max(c.at, s.walk[o.id]?.sat ?? LONG_AGO);
+      return c.st === "stuck" || clock - c.at < 2 || clock - (s.hop[o.id] ?? LONG_AGO) < 1.2 && clock > s.hop[o.id] - .1 || c.flash && clock < c.flash.end || c.st === "work" && o.id !== "archon" && t > 3.9 && (t - 4) % 5 < 2.7;
+    });
+  }
+  /** 다음에 그릴 때까지 브라우저를 깨우지 않는다. 음수는 기다리는 시계의 번호 */
+  function next() { raf = -setTimeout(() => { raf = requestAnimationFrame(tick); }, 1000 / (lively() ? FPS : CALM) - 10); }
+  function halt() { if (raf < 0) clearTimeout(-raf); else cancelAnimationFrame(raf); raf = 0; }
   function tick(now) {
     raf = 0;
     if (!live()) { last = 0; return; }
-    raf = requestAnimationFrame(tick);
-    if (!last) last = now;
-    acc += Math.min(200, now - last); last = now;
-    if (acc < 1000 / FPS - 2) return;
-    const dt = acc / 1000;
-    clock += dt; acc = 0;
+    const dt = last ? Math.min(200, now - last) / 1000 : 0;
+    last = now; clock += dt;
     stroll();
     for (const w of Object.values(s.walk)) stride(w, dt);
     shine += (bright() - shine) * Math.min(1, dt * 3);
     draw();
+    next();
   }
   /** 구슬을 건넬 때와 설계를 맡았을 때 책이 밝아진다 */
   const bright = () => s.cat.neo.st === "work" || Object.values(s.walk).some((w) => w.at === "neo") ? 1 : 0;
@@ -505,6 +515,6 @@ export function createPaint({ canvas, picture, atlasSrc, walkSrc, onPaint, onStr
     hold(id) { const o = id ? BY[id] : null; if (held !== o) { held = o; if (!live()) draw(); } },
     /** 이 냥이가 지금 하는 일. 여러 작업을 함께 맡고 있으면 급한 것부터. */
     doing(id) { const c = s.cat[id]; return { st: c.st, jobs: [...c.jobs.values()].reverse().sort((a, b) => RANK.indexOf(a.st) - RANK.indexOf(b.st)) }; },
-    close() { over = true; cancelAnimationFrame(raf); watch.disconnect(); fit.disconnect(); document.removeEventListener("visibilitychange", wake); cuts.clear(); seats.clear(); for (const f of FRONT) f.cut = null; canvas.width = canvas.height = 0; img = atlas = steps = glow = null; },
+    close() { over = true; halt(); watch.disconnect(); fit.disconnect(); document.removeEventListener("visibilitychange", wake); cuts.clear(); seats.clear(); for (const f of FRONT) f.cut = null; canvas.width = canvas.height = 0; img = atlas = steps = glow = null; },
   };
 }

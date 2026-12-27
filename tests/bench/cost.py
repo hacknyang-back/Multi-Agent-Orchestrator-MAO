@@ -135,7 +135,9 @@ def frames():
 
 def look(name):
     f0, t0 = frames(), time.time()
-    out[f"사무실 CPU {name}(%)"] = share(b.proc.pid, a.secs)
+    n = max(1, round(a.secs / 15))  # 브라우저와 오래 말하지 않으면 연결이 끊긴다. 나눠 재고 평균한다
+    parts = [(share(b.proc.pid, a.secs / n), p.js("1"))[0] for _ in range(n)]
+    out[f"사무실 CPU {name}(%)"] = round(sum(parts) / n, 1)
     out[f"초당 그림 {name}"] = round((frames() - f0) / (time.time() - t0), 1)
 
 

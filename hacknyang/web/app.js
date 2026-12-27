@@ -13,7 +13,7 @@ function el(tag, props = {}, ...kids) {
     else if (k in node) node[k] = v;
     else node.setAttribute(k, v);
   }
-  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false)
+  node.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false)
     .map((k) => typeof k === "string" ? plain(k) : k));
   return node;
 }
@@ -81,6 +81,8 @@ const REASON = {
   test_timeout: "시험이 제한 시간 안에 끝나지 않았습니다", test_output_limit: "시험 출력이 너무 많아 중단했습니다", test_infra_error: "시험 도구를 실행하지 못했습니다. 코드가 아니라 시험 환경을 확인하세요",
   probe_name_taken: "재현 시험에 쓸 파일 이름이 저장소에 이미 있습니다", approval_void: "최종 승인 요청이 무효가 되었습니다", approval_mismatch: "승인한 결과물과 확정할 내용이 달라 멈췄습니다",
   approval_without_test: "이 결과물에 대한 통과한 시험이 없어 승인 요청을 만들지 않았습니다", approval_without_policy: "이 결과물에 대한 정책 검사가 없어 승인 요청을 만들지 않았습니다",
+  plan_rejected: "나눈 계획을 쓸 수 없어 끝냈습니다. 요청을 더 작게 나누거나 '한 줄로만'으로 새로 시작하세요", goal_incomplete: "나눠 맡은 일이 다 끝나지 않았습니다. 재개하면 남은 일을 다시 합니다",
+  goal_partial: "끝난 일만 모아 확정했습니다. 남은 일이 있습니다", goal_stopped: "목표 작업이 멈춰 함께 멈췄습니다", merge_conflict: "다른 일과 같은 곳을 다르게 바꿔 합칠 수 없었습니다", part_done: "맡은 일을 끝내 목표에 넘겼습니다",
   approval_without_judgement: "이 결과물에 대한 통합 판정이 없어 승인 요청을 만들지 않았습니다", approval_without_review: "이 결과물에 대한 검토가 없어 승인 요청을 만들지 않았습니다",
   internal_error: "엔진에서 예상하지 못한 오류가 났습니다. 아래 내용을 확인한 뒤 재개하세요", graph_state_invalid: "진행 기록을 읽을 수 없어 멈췄습니다",
 };
@@ -88,7 +90,7 @@ const REASON = {
 const because = (code, otherwise) => REASON[code] ?? (/^(api_error|error|codex|agent)_/.test(code ?? "") ? `에이전트가 오류로 끝났습니다(${code}). 재개하면 이어서 진행합니다` : otherwise);
 const STEPS = [["design", "설계"], ["implement", "구현"], ["test", "시험"], ["policy", "정책 검사"], ["code_review", "코드 리뷰"],
   ["req_review", "요구사항 검증"], ["judge", "통합 판정"], ["final", "최종 승인"]];
-const STEP = { ...Object.fromEntries(STEPS), plan: "수정 계획", final_approval: "최종 승인" };
+const STEP = { ...Object.fromEntries(STEPS), plan: "수정 계획", final_approval: "최종 승인", plan_approval: "나눈 계획 승인", split: "나눈 계획", work: "나눠 하기", merge: "합치기" };
 const stepName = (key) => STEP[(key ?? "").split("#")[0]] ?? "";
 const AGENTS = ["design", "implement", "code_review", "req_review"];  // 나머지는 엔진이 규칙대로 하고, 마지막은 사람이 한다
 const TOOL = { Read: "읽는 중", Glob: "파일을 찾는 중", Grep: "내용을 찾는 중", Write: "쓰는 중", Edit: "고치는 중" };
@@ -103,7 +105,7 @@ const clock = (iso) => new Date(iso).toLocaleString("ko-KR", { ...(new Date(iso)
 const usd = (v, unknown) => v === null ? (unknown ? "미확인" : "추가 비용 없음") : `${v.toFixed(4)} USD${unknown ? " + 미확인분" : ""}`;
 
 function stateTag(t) {
-  const [text, tone] = t.resume_at ? ["한도 대기", ""] : STATE[t.state] ?? [t.state, ""];  // 스스로 이어갈 작업은 '내 차례'가 아니다
+  const [text, tone] = t.resume_at ? ["한도 대기", ""] : t.state === "succeeded" && t.reason === "goal_partial" ? ["일부 확정", "wait"] : STATE[t.state] ?? [t.state, ""];  // 스스로 이어갈 작업은 '내 차례'가 아니다
   return el("span", { className: `state ${tone}` }, text);
 }
 
@@ -154,13 +156,13 @@ function showConnect(message) {
 
 // ── 화면: 첫 화면(결정할 일, 진행 중, 프로젝트) ──
 const ASK = {
-  tool: (a) => [`${STEP[a.step]} 에이전트의 파일 쓰기 승인: ${a.subject}`, "승인 필요"], final: () => ["검토가 끝난 결과를 확정할지 결정", "승인 필요"],
+  tool: (a) => [`${STEP[a.step]} 에이전트의 파일 쓰기 승인: ${a.subject}`, "승인 필요"], split: () => ["일을 나눈 계획을 승인할지 결정", "승인 필요"], final: () => ["검토가 끝난 결과를 확정할지 결정", "승인 필요"],
   stopped: (a) => [because(a.reason, "작업이 멈췄습니다. 재개하거나 취소하세요"), "멈춤"], cost: (a) => [`${STEP[a.step] ?? a.step} 호출의 비용 확인`, "비용 확인"],
   remote_planned: () => ["원격 빌드를 보낼지 결정", "승인 필요"], remote_unknown: () => ["원격에 실행이 생겼는지 확인", "확인 필요"],
 };
 /** 한 프로젝트의 지금: [가장 급한 것 하나, 나머지를 푼 한 줄]. 결정할 일은 첫 화면의 목록과 같은 기준으로 센다. */
 function standing(open, states) {
-  const n = (f) => open.filter(f).length, all = Object.values(states).reduce((a, c) => a + c, 0);
+  const n = (f) => open.filter((t) => !t.goal_id && f(t)).length, all = Object.values(states).reduce((a, c) => a + c, 0);
   const now = [["결정할 일", open.reduce((a, t) => a + t.asks.length, 0), "wait"], ["진행 중", n((t) => t.state === "running"), ""], ["순서 대기", n((t) => t.state === "queued"), ""], ["한도 대기", n((t) => t.resume_at), ""]]
     .filter(([, k]) => k).map(([what, k, look]) => [`${what} ${k}건`, look]);
   const past = [["확정", states.succeeded], ["실패", states.failed], ["취소", states.cancelled]].filter(([, k]) => k).map(([what, k]) => `${what} ${k}건`);
@@ -184,19 +186,29 @@ function follow(mine, load) {
   stream = { close() { clearInterval(timer); document.removeEventListener("visibilitychange", tick); } };
 }
 
-const taskRow = (t, main, tag, note) => el("li", {}, el("a", { href: `#/t/${t.id}` }, el("span", {}, main), tag, el("span", { className: "soft" }, note)));
+const taskRow = (t, main, tag, note) => el("li", {}, el("a", { href: `#/t/${t.goal_id ?? t.id}` }, el("span", {}, main), tag, el("span", { className: "soft" }, note)));
+
+/** 나눠 맡기기의 화면(goal.js). 쓸 일이 있을 때 한 번만 받는다. 받지 못하면 그 화면을 그리지 않는다: 계획이 빠진 승인 단추를 보이지 않는다. */
+let goal = null;
+const views = async () => goal ??= (await import("/goal.js").catch(() => { throw new ApiError(0, "offline", "나눠 맡기기 화면을 읽지 못했습니다. 서버가 켜져 있는지 확인하고 새로 고침하세요"); })).make({ el, api, once, clip, clock, because });
+async function readTask(id) {
+  const t = await api(`/tasks/${id}`);
+  if (t.goal || t.pending_approvals.some((a) => a.step === "split")) await views();
+  return t;
+}
 
 async function showTargets() {
   const mine = turn;
   let seen = "";
   async function load() {
-    const [{ targets }, b] = await Promise.all([api("/targets"), api("/board")]);
+    const [{ targets }, b, news] = await Promise.all([api("/targets"), api("/board"), api("/notice")]);
+    if (news) await views();
     await pressed;
-    const now = JSON.stringify([targets, b]);
+    const now = JSON.stringify([targets, b, news]);
     if (mine !== turn || now === seen) return;
     seen = now;
     const held = document.activeElement?.getAttribute("href");
-    const todo = b.open.flatMap((t) => t.asks.map((a) => [t, a])), busy = b.open.filter((t) => ["queued", "running"].includes(t.state)), rest = b.open.filter((t) => t.resume_at);
+    const todo = b.open.flatMap((t) => t.asks.map((a) => [t, a])), own = b.open.filter((t) => !t.goal_id), busy = own.filter((t) => ["queued", "running"].includes(t.state)), rest = own.filter((t) => t.resume_at);  // 나눠 맡은 일은 목표 하나로 센다
     const line = busy.filter((t) => t.state === "queued").length, going = busy.length - line;  // 순서를 기다리는 작업은 앞 작업의 결정에 막혀 있을 수 있다
     document.title = `${todo.length ? `(${todo.length}) ` : ""}HackNyang MAO`;
     app.replaceChildren(
@@ -204,9 +216,10 @@ async function showTargets() {
         : busy.length ? band("h1", going ? `작업 ${going}건이 진행 중입니다${line ? `. ${line}건은 순서를 기다립니다` : ""}` : `작업 ${line}건이 순서를 기다립니다`, "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인은 없습니다.")
         : rest.length ? band("h1", `작업 ${rest.length}건이 구독 한도가 풀리기를 기다립니다`, `${clock(rest.map((t) => t.resume_at).sort()[0])}부터 스스로 이어갑니다. 결정할 일은 없습니다.`)
           : band("h1", "진행 중인 작업이 없습니다", "승인 요청, 멈춘 작업, 비용 확인, 원격 빌드 승인도 없습니다. 프로젝트를 골라 작업을 시작하세요."),
+      news && goal.noticeView(news, () => { seen = ""; return load(); }),
       todo.length ? el("section", { className: "sheet todo" }, el("h2", {}, "결정할 일"), el("ul", { className: "list board" }, todo.map(([t, a]) => {
         const [what, tag] = ASK[a.kind](a);
-        return taskRow(t, el("strong", {}, what), el("span", { className: "state wait" }, tag), `${time(a.since)}부터 기다림, ${t.target}: ${t.prompt}`);
+        return taskRow(t, el("strong", {}, what), el("span", { className: "state wait" }, tag), `${time(a.since)}부터 기다림, ${t.target}: ${t.item ? `나눠 맡은 일 ${t.item}. ` : ""}${t.prompt}`);
       }))) : "",
       busy.length ? el("section", { className: "sheet" }, el("h2", {}, "진행 중과 순서 대기"), el("ul", { className: "list board" }, busy.map((t) =>
         taskRow(t, t.prompt, stateTag(t), `${t.target}, ${stepName(t.step) || "시작 준비"}`)))) : "",
@@ -266,19 +279,21 @@ async function showTasks(target) {
   const rules = el("section", { className: "sheet" });
   api(`/policy/projects/${encodeURIComponent(target)}`).then((p) => rules.replaceChildren(...policyView(target, p)))
     .catch((e) => rules.replaceChildren(el("h2", {}, "정책"), el("p", { className: "warn" }, e.message)));
-  const pick = workerPick(workers);
+  const pick = workerPick(workers), split = el("input", { type: "checkbox", checked: true });
   const form = el("form", { className: "sheet", onsubmit: (e) => {
     e.preventDefault();
     if (!text.value.trim()) { text.focus(); return; }
     const worker = pick.querySelector("input:checked").value, live = worker === "claude-api";
     if (live && !confirm("유료 Claude API를 호출합니다. 비용이 발생합니다. 시작할까요?")) return;
     once(form, async () => {
-      const t = await api("/tasks", { method: "POST", headers: { "Idempotency-Key": key }, body: { target, task: text.value, worker, live } });
+      const t = await api("/tasks", { method: "POST", headers: { "Idempotency-Key": key }, body: { target, task: text.value, worker, live, split: split.checked } });
       location.hash = `#/t/${t.id}`;
     });
   } },
   el("label", { htmlFor: "task" }, "무엇을 바꿀까요?"), text,
-  pick, el("div", { className: "row" }, el("button", { className: "main" }, "작업 시작")));
+  pick, el("label", { className: "pick" }, split, el("span", {}, el("strong", {}, "큰 일이면 나눠서 함께 맡기기"),
+    el("span", { className: "soft" }, "나눈 계획을 먼저 보여 드리고, 승인해야 시작합니다. 작은 일은 나누지 않습니다"))),
+  el("div", { className: "row" }, el("button", { className: "main" }, "작업 시작")));
   await load();
   if (mine !== turn) return;
   app.replaceChildren(el("h1", {}, target), form, list, rules);
@@ -319,7 +334,7 @@ function showMissing(text) {
 /** 이 단계의 [지금 유효한 결과, 앞 회차의 결과]. 재작업을 시작하면 앞 회차의 시험·검토 결과는 더는 현재 상태가 아니다. */
 function rowOf(t, step) {
   const last = (name) => t.steps.filter((s) => s.step === name).at(-1);
-  const s = last(step), test = last("test"), round = Math.max(0, ...t.steps.map((x) => x.round));
+  const s = last(step), test = last("test"), round = Math.max(0, ...t.steps.filter((x) => x.step !== "design").map((x) => x.round));  // 설계의 회차는 계획을 다시 세운 횟수다
   if (!s) return [null, null];
   const after = ["policy", "code_review", "req_review", "judge"].includes(step);
   const old = step !== "design" && (s.round < round || (after && (test?.status === "running" || (s.tree && test?.tree && s.tree !== test.tree))));
@@ -332,6 +347,7 @@ function resultOf(step, s, t) {
   const r = s.result;
   if (step === "policy") return r.passed ? ["pass", "통과", `규칙을 어긴 곳이 없습니다`] : ["no", "위반", `규칙을 어긴 곳 ${r.violation_count}건`];
   if (step === "judge") return [...{ approve: ["pass", "통과"], ask: ["hand", "사람 판단"], rework: ["no", "재작업"], review: ["dim", "다시 검토"], hold: ["no", "보류"], fail: ["no", "중단"] }[r.route], clip(r.why)];
+  if (step === "test" && r.passed === null) return ["hand", "합친 뒤 확인", "이 일만으로는 가릴 수 없는 시험입니다"];
   if (step === "test") return r.passed ? ["pass", "통과", `모두 통과했습니다 (${took(s)})`] : ["no", "실패", `시험 종료 코드 ${r.exit_code}`];
   if (step.endsWith("_review")) return [{ pass: "pass", changes: "no", unknown: "dim" }[r.verdict], VERDICT[r.verdict], [r.findings.length ? `지적 ${r.findings.length}건.` : "", clip(r.summary)].join(" ").trim()];
   const changed = step === "implement" && rowOf(t, "test")[0]?.result?.changed;
@@ -339,15 +355,18 @@ function resultOf(step, s, t) {
 }
 
 function castOf(t, doing) {
-  const a = t.pending_approvals[0];
+  const a = t.pending_approvals[0], parts = t.goal?.items, part = t.goal?.goal;
   return STEPS.map(([step, name]) => {
     const [s, old] = rowOf(t, step), agent = AGENTS.includes(step);
     const row = (kind, word, what) => ({ step, name, kind, word, what, by: agent && BY[(s ?? old)?.worker], who: agent ? "agent" : step === "final" ? "me" : "auto" });
+    if (part && ["design", "code_review", "req_review", "final"].includes(step)) return row("", "해당 없음", step === "design" ? "승인한 계획대로 합니다" : "합친 결과에서 한 번에 합니다");
+    if (step === "design" && a?.step === "split") return row("you", "내 차례", "나눈 계획을 보고 결정하세요");
+    if (step === "implement" && parts && !s) return row(...goal.making(t));  // 고치기 시작하기 전까지는 나눠 맡은 일들이 곧 구현이다
     if (step === "final") {
       if (t.state === "succeeded") return row("pass", "승인", "결과를 확정했습니다");
       if (t.reason === "final_rejected") return row("no", "거절", "결과를 확정하지 않았습니다");
       if (t.state === "running" && t.step === "final_approval" && !a) return row("run", "진행 중", "확정 단계를 처리하고 있습니다");
-      return a?.kind === "final" ? row("you", "내 차례", "결과를 보고 결정하세요") : row("", "대기", "");
+      return a?.kind === "final" && a.step !== "split" ? row("you", "내 차례", "결과를 보고 결정하세요") : row("", "대기", "");
     }
     if (!s) return t.verify_of && ["design", "implement"].includes(step) ? row("", "해당 없음", "이미 확정한 내용을 검증합니다")
       : step.endsWith("_review") && STEPS.some(([k]) => k.endsWith("_review") && rowOf(t, k)[0]?.status === "running") ? row("", "대기", "다른 검토 에이전트 다음 차례입니다")
@@ -373,8 +392,10 @@ const castView = (cast) => el("ol", { className: "cast" }, cast.map((c, i) => el
 /** 지휘석의 두 문장: 무슨 일이 일어나고 있나, 내가 할 일은 무엇인가 */
 function brief(t, cast) {
   const a = t.pending_approvals[0], now = cast.filter((c) => c.kind === "run"), free = "지금 결정할 일은 없습니다.";
+  const told = goal?.brief(t, a, free);
+  if (told) return told;
   if (t.state === "waiting_approval" && a) return a.kind === "tool" ? [`${STEP[a.step]} 에이전트가 파일을 쓰려고 허락을 기다립니다`, "내용을 보고 승인하거나 거절하세요."]
-    : ["결과를 확정할지 결정하세요", cast.find((c) => c.step === "judge").kind === "hand" ? "풀리지 않은 검토 의견이 있어 사람의 판단이 필요합니다." : "시험, 정책 검사, 두 검토를 통과했습니다."];
+    : ["결과를 확정할지 결정하세요", a.summary.goal?.left.length ? `일부만 끝난 결과입니다. 빠진 일: ${a.summary.goal.left.join(", ")}` : cast.find((c) => c.step === "judge").kind === "hand" ? "풀리지 않은 검토 의견이 있어 사람의 판단이 필요합니다." : "시험, 정책 검사, 두 검토를 통과했습니다."];
   if (t.state === "queued") return ["앞선 작업이 끝나기를 기다립니다", "차례가 오면 바로 시작합니다. 앞선 작업이 결정을 기다리고 있으면 첫 화면의 '결정할 일'에 나옵니다."];
   if (t.resume_at) return ["구독 한도가 풀리기를 기다립니다", `${clock(t.resume_at)}에 하던 곳부터 스스로 이어갑니다. ${free}`];
   if (t.state === "stopped") return ["작업이 멈췄습니다", because(t.reason === "cost_unknown" && !t.budget?.unknown.length ? "cost_settled" : t.reason, "재개하거나 취소하세요")];
@@ -454,7 +475,7 @@ function remoteView(data, plan, act) {
 const span = (s) => s < 60 ? `${Math.round(s)}초` : s < 3600 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`;
 
 function askView(a, done) {
-  const s = a.summary, tool = a.kind === "tool";
+  const s = a.summary, tool = a.kind === "tool", split = a.step === "split";
   const reason = el("textarea", { id: "reason", rows: 2, maxLength: 500, placeholder: "예: 이 파일은 수정 대상이 아닙니다" });
   const box = el("div", { className: "act" });
   const send = (verb) => once(box, async () => {
@@ -474,7 +495,8 @@ function askView(a, done) {
     el("div", { className: "row" }, el("button", { className: "main", type: "button", disabled: blocked, onclick: () => send("approve") }, "승인"), rework, deny),
     blocked ? el("p", { className: "warn" }, "정책이 풀리지 않은 검토가 있는 결과의 승인을 막고 있습니다.") : "");
   return el("section", { className: "sheet ask", "aria-label": "승인 요청" },
-    el("h2", {}, tool ? "파일 쓰기를 승인할까요?" : "이 결과를 확정할까요?"),
+    el("h2", {}, tool ? `${a.item ? `${a.item}: ` : ""}파일 쓰기를 승인할까요?` : split ? "이렇게 나눠서 할까요?" : s.goal?.left.length ? "끝난 일만 확정할까요?" : "이 결과를 확정할까요?"),
+    split ? [goal.planView(s.plan), el("p", { className: "soft" }, "이 승인은 계획에 대한 것입니다. 파일 쓰기는 지금처럼 하나씩 묻고, 합친 결과는 마지막에 다시 묻습니다."), el("ul", { className: "find soft" }, s.unverified.map((u) => el("li", {}, u)))] :
     tool ? [
       el("p", {}, el("code", {}, a.subject), ` 파일에 ${s.lines}줄을 씁니다.`, a.expires_at && ` ${time(a.expires_at)}까지 답이 없으면 거절로 처리합니다.`),
       s.policy && el("p", { className: "soft" }, `${s.policy.reason}. ${s.policy.next}`, ruleRef(s.policy)),
@@ -483,6 +505,7 @@ function askView(a, done) {
     : [
       s.warnings?.length ? el("ul", { className: "warn" }, s.warnings.map((w) => el("li", {}, w))) : null,
       el("p", {}, `시험은 ${s.test.passed ? "통과했습니다" : "실패했습니다"}. 승인하면 로컬 커밋과 태그를 하나씩 만듭니다. 기본 브랜치에는 병합하지 않습니다.`),
+      s.goal ? el("ul", { className: "find" }, s.goal.items.map((i) => el("li", {}, el("strong", {}, i.id), ` ${i.state === "done" ? "들어 있음" : "빠짐"}. ${i.criterion}`))) : null,
       s.policy?.manual.length ? el("ul", { className: "warn" }, s.policy.manual.map(manualItem)) : null,
       el("div", {}, s.judge ? judgeView(s.judge) : null, (s.reviews ?? []).map((r) => reviewView(r, ""))),
       el("div", {}, el("p", {}, `바뀐 파일: ${s.files.join(", ")}`), diffView(s.diff)),
@@ -498,6 +521,7 @@ const KIND = {
   judge_result: "통합 판정", plan: "수정 계획", step_reused: "결과 재사용", reconciled: "이어가기 대조", late_result: "늦은 결과",
   remote_planned: "원격 계획", remote_state: "원격 상태", remote_update: "원격 진행", remote_lost: "응답 유실", remote_unreachable: "원격 연결 끊김",
   usage_limit: "한도 도달", usage_limit_cleared: "한도 풀림", worker_switched: "워커 전환", budget_alert: "예산 경보", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
+  plan_ready: "나눈 계획", plan_rejected: "계획 거절", part_started: "일 맡김", merged: "합치기", merge_conflict: "합치다 부딪힘", session_restarted: "새 세션으로 다시", cleaned: "폴더 정리",
   retry: "다시 시도", approval_reused: "앞선 답 재사용", cleanup_failed: "정리 실패",
 };
 const VOID = {
@@ -509,6 +533,11 @@ const usedBy = (r) => `호출 ${r.calls}회, ${r.tokens_unknown === r.calls ? "�
 function describe(e) {
   const d = e.data;
   switch (e.kind) {
+    case "plan_ready": return `일 ${d.items.length}개: ${d.items.map((i) => i.id).join(", ")}`;
+    case "plan_rejected": return `${d.problems[0]}${d.problems.length > 1 ? ` 외 ${d.problems.length - 1}건` : ""}${d.again ? ". 다시 세웁니다" : ""}`;
+    case "part_started": return `${d.item}${d.again ? " 다시" : ""} (작업 ${d.task})`;
+    case "merged": return `${d.items.join(", ")}${d.left.length ? `. 빠진 일: ${d.left.join(", ")}` : ""}`;
+    case "merge_conflict": return `${d.item}: ${d.paths.join(", ")}`;
     case "state": return d.resume_at ? `한도 대기: ${clock(d.resume_at)}에 자동 재개` : `${STATE[d.to]?.[0] ?? d.to}${because(d.reason, "") ? `: ${because(d.reason)}` : ""}`;
     case "step_done": return "완료";
     case "completed": return e.step.endsWith("_review") ? "검토 답변을 받았습니다" : d.result;
@@ -531,21 +560,21 @@ function describe(e) {
     case "usage_limit_cleared": return `${WORKER[d.worker]}: ${d.why === "user" ? "사람이 지금 다시 해 보라고 했습니다" : "다시 답을 받았습니다"}`;
     case "worker_switched": return `${WORKER[d.from]}에서 ${WORKER[d.to]}로. ${d.why}`;
     case "usage": return d.source === "plan" ? `구독 사용${d.tokens ? ` (${tokens(d.tokens)})` : d.note ? `. ${d.note}` : ""}` : `${usd(d.cost_usd, d.cost_usd === null)} (${SOURCE[d.source] ?? d.source})`;
-    case "test_result": return d.passed ? "통과" : `실패(종료 코드 ${d.exit_code})`;
+    case "test_result": return d.passed === null ? "이 일만으로는 가릴 수 없어 합친 뒤에 확인" : d.passed ? "통과" : `실패(종료 코드 ${d.exit_code})`;
     case "approval_auto_denied": case "approval_auto_allowed": return `${d.path}: ${d.reason}${d.rule ? ` (규칙 ${d.rule})` : ""}`;
     case "approval_reused": return `${d.path}: ${d.decision === "allow" ? "승인" : "거부"}`;
     case "approval_void": return VOID[d.reason] ?? because(d.reason, d.reason);
     case "policy_pinned": return `${d.from && d.from !== d.version ? `${d.from} → ` : ""}${d.version}${d.voided.length ? `, 이전 승인 ${d.voided.length}건 무효` : ""}`;
     case "policy_result": return d.passed ? "통과" : `위반 ${d.violation_count}건`;
     case "review_result": return `${VERDICT[d.verdict]}${d.summary ? `: ${d.summary}` : ""}`;
-    case "side_effect": return `${d.key === "tag" ? "태그" : "커밋"} ${d.status === "withdrawn" ? "취소" : d.status === "done" ? `완료 ${d.result.slice(0, 12)}` : "준비"}`;
+    case "side_effect": return `${{ tag: "태그", part: "맡은 일의 결과" }[d.key] ?? "커밋"} ${d.status === "withdrawn" ? "취소" : d.status === "done" ? `완료 ${d.result.slice(0, 12)}` : "준비"}`;
     default: return d.error ?? d.result ?? d.note ?? d.reason ?? "";
   }
 }
 
 async function showTask(id) {
   const mine = turn;
-  let t = await api(`/tasks/${id}`);
+  let t = await readTask(id);
   if (mine !== turn) return;
   let asked = null, over = false, shown = null;
   const doing = {};  // 단계별로 에이전트가 마지막으로 한 일. 이벤트에서만 얻는다
@@ -568,13 +597,16 @@ async function showTask(id) {
     document.title = `${need ? "(결정 필요) " : ""}${title} - HackNyang MAO`;
     const count = rows.filter((c) => c.word !== "해당 없음"), past = count.filter((c) => ["pass", "no", "hand"].includes(c.kind)).length;
     redraw(head,
-      el("p", { className: "soft" }, el("a", { href: `#/p/${encodeURIComponent(t.target)}` }, t.target), ` 작업 ${t.id}, ${t.worker_title}${t.mode === "stub" ? ", 시험용 대역" : ""}${t.policy_version ? `, 정책 ${t.policy_version}` : ""}`, t.verify_of ? [", ", el("a", { href: `#/t/${t.verify_of}` }, `작업 ${t.verify_of}`), "의 재검증"] : "",
+      el("p", { className: "soft" }, el("a", { href: `#/p/${encodeURIComponent(t.target)}` }, t.target), ` 작업 ${t.id}, ${t.worker_title}${t.mode === "stub" ? ", 시험용 대역" : ""}${t.policy_version ? `, 정책 ${t.policy_version}` : ""}`, t.verify_of ? [", ", el("a", { href: `#/t/${t.verify_of}` }, `작업 ${t.verify_of}`), "의 재검증"] : "", t.goal?.goal ? [", ", el("a", { href: `#/t/${t.goal.goal}` }, `목표 작업 ${t.goal.goal}`), `에서 나눠 맡은 일 ${t.goal.item}`] : "",
         ", ", el("a", { href: active || t.state === "stopped" ? "#/office" : `#/office/${t.id}` }, active || t.state === "stopped" ? "사무실에서 보기" : "사무실에서 다시 보기")),
       el("h1", {}, title), title !== t.prompt.trim() ? full : "");
     redraw(desk, band("h2", b[0], b[1],
       el("div", { className: "track", role: "img", "aria-label": `${count.length}단계 중 ${past}단계 끝남` }, count.map((c) => el("i", { className: c.kind }))),
       el("p", { className: "soft" }, stateTag(t), ` ${count.length}단계 중 ${past}단계 끝남${t.metrics.reworks ? `, 재작업 ${t.metrics.reworks}회` : ""}${u.calls ? `, ${free ? "" : "비용 "}${usd(u.cost_usd, u.cost_unknown)} (${u.sources.map((s) => SOURCE[s] ?? s).join(", ")})` : ""}`),
-      active || t.state === "stopped" ? el("div", { className: "row" },
+      t.leftover ? el("div", { className: "row" }, el("button", { type: "button", onclick: act("clean") }, "남겨 둔 작업 폴더 지우기")) : "",
+      (active || t.state === "stopped") && !t.goal?.goal ? el("div", { className: "row" },
+        t.state === "stopped" && !t.goal?.partial && t.goal?.items?.some((i) => i.state === "done") && t.goal.items.some((i) => i.state !== "done")
+          && el("button", { type: "button", onclick: act("resume", { partial: true, live: t.billing === "api" }) }, "끝난 일만 모아 확인받기"),
         t.state === "stopped" && el("button", { type: "button", className: waits ? "" : "main", onclick: () => {
           const live = t.billing === "api";
           if (live && !confirm("유료 Claude API 호출을 이어갑니다. 비용이 발생합니다. 재개할까요?")) return;
@@ -590,7 +622,7 @@ async function showTask(id) {
     t.last_error && ["stopped", "failed", "cancelled"].includes(t.state) ? el("p", { className: waits ? "soft" : "warn" }, t.last_error.replace(/^[a-z_]+: /, "")) : "");
     if (said.textContent !== b.join(" ")) said.textContent = b.join(" ");
     cast.replaceChildren(el("h2", {}, active ? "누가 무엇을 하고 있나" : "누가 무엇을 했나"), castView(rows));
-    const a = t.pending_approvals[0] ?? null;
+    const a = t.pending_approvals[0] ?? t.goal?.asks?.[0] ?? null;
     if (t.state !== shown) { shown = t.state; refreshTrust(); refreshOthers(); }
     if (a?.id !== asked) { asked = a?.id; ask.replaceChildren(a ? askView(a, refresh) : ""); }  // 적던 사유를 지우지 않게 요청이 바뀔 때만
     sideView();
@@ -610,12 +642,12 @@ async function showTask(id) {
     redraw(results,
       refs.commit ? el("section", { className: "sheet" }, el("h2", {}, "확정된 결과"), el("dl", {}, el("dt", {}, "커밋"), el("dd", {}, el("code", {}, refs.commit.slice(0, 12))),
         el("dt", {}, "브랜치"), el("dd", {}, el("code", {}, `hn/${t.id}`)), refs.tag && el("dt", {}, "태그"), refs.tag && el("dd", {}, el("code", {}, `hn-${t.id}`)))) : "",
-      trustBox, remoteBox,
+      t.goal?.items ? goal.goalView(t.goal) : "", trustBox, remoteBox,
       plans.length ? el("section", { className: "sheet" }, el("h2", {}, `재작업 ${plans.length}/${plans.at(-1).limit}회`), el("ol", { className: "find" }, plans.map((p) =>
         el("li", {}, p.why, el("span", { className: "soft" }, ` 추가 호출 ${p.extra_calls}회, 설계는 그대로 사용`))))) : "",
       broken ? el("section", { className: "sheet" }, el("h2", {}, `정책 위반${ago(broken)}`), el("ul", { className: "find" }, broken.result.violations.map(findingItem)), el("p", { className: "soft" }, broken.result.violations[0].next)) : "",
       ended && reviews.length ? el("section", { className: "sheet" }, el("h2", {}, "검토"), reviews.map((s) => reviewView(s.result, ago(s)))) : "",
-      test ? el("section", { className: "sheet" }, el("h2", {}, `시험 ${test.result.passed ? "통과" : "실패"}${ago(test)}`), el("pre", { tabIndex: 0, "aria-label": "시험 출력" }, test.result.output.trim())) : "",
+      test ? el("section", { className: "sheet" }, el("h2", {}, `시험 ${test.result.passed ? "통과" : test.result.passed === null ? "결과는 합친 뒤에 확인" : "실패"}${ago(test)}`), el("pre", { tabIndex: 0, "aria-label": "시험 출력" }, test.result.output.trim())) : "",
       diffBox);
     cost.replaceChildren(
       el("section", { className: "sheet" }, el("h2", {}, "사용량과 비용"), u.calls ? el("dl", {},
@@ -633,7 +665,7 @@ async function showTask(id) {
     if (ended && test && diffBox.dataset.want !== want) {
       diffBox.dataset.want = want;
       try {
-        const finals = (await api(`/tasks/${id}/approvals?all=true`)).filter((a) => a.kind === "final"), same = finals.filter((a) => a.summary.tree === test.tree).at(-1);
+        const finals = (await api(`/tasks/${id}/approvals?all=true`)).filter((a) => a.kind === "final" && a.step !== "split"), same = finals.filter((a) => a.summary.tree === test.tree).at(-1);
         if (diffBox.dataset.want !== want) return;  // 기다리는 사이 더 새로운 결과가 나왔다
         const f = same ?? finals.at(-1);
         redraw(diffBox, f && [el("summary", {}, `변경 내용${same ? old : " (앞 회차)"}: ${f.summary.files.join(", ")}`), diffView(f.summary.diff)]);
@@ -655,7 +687,7 @@ async function showTask(id) {
   }
   const trustBox = el("div", { className: "stack" });
   async function refreshTrust() {
-    if (t.state !== "succeeded") return;
+    if (t.state !== "succeeded" || t.goal?.goal) return;  // 나눠 맡은 일은 목표에서 확인한다
     try {
       const e = await api(`/tasks/${id}/evidence`);
       await pressed;
@@ -692,7 +724,7 @@ async function showTask(id) {
       queued = null;
       if (over) return;
       let got;
-      try { got = await api(`/tasks/${id}`); } catch (e) {  // 마지막 이벤트의 조회가 실패하면 고쳐 줄 다음 이벤트가 없다
+      try { got = await readTask(id); } catch (e) {  // 마지막 이벤트의 조회가 실패하면 고쳐 줄 다음 이벤트가 없다
         clearTimeout(again);
         if (!over && (!e.status || e.status >= 500)) again = setTimeout(() => refresh().catch(() => {}), 2000);
         throw e;
@@ -746,7 +778,9 @@ async function showTask(id) {
       }, wait * 1000);
     };
   }
-  stream = { close() { over = true; clearTimeout(timer); ws?.close(); } };
+  // 나눠 맡은 일의 소식은 이 작업의 기록에 오지 않는다. 함께 하는 동안만 다시 읽는다
+  const parts = setInterval(() => { if (!document.hidden && t.goal?.items && t.state === "running") refresh().catch(() => {}); }, 1500);
+  stream = { close() { over = true; clearTimeout(timer); clearInterval(parts); ws?.close(); } };
   render();
   connect();
 }
@@ -757,7 +791,7 @@ async function showOffice(id) {
   const mine = turn, office = await import("/office.js").catch(() => { throw new ApiError(0, "offline", "사무실 화면을 읽지 못했습니다. 서버가 켜져 있는지 확인하고 새로 고침하세요"); });
   const past = id && await Promise.all([api(`/tasks/${id}`), api(`/tasks/${id}/events`)]);
   if (mine !== turn) return;
-  stream = office.open(app, { el, api, once, toast, redraw, setLink, clip, clock, because, stateTag, askView, showMissing, ASK, WORKER, TERMINAL: ["succeeded", "cancelled", "failed"], steady: () => pressed }, past);
+  stream = office.open(app, { el, api, once, toast, redraw, setLink, clip, clock, because, stateTag, askView, views, showMissing, ASK, WORKER, TERMINAL: ["succeeded", "cancelled", "failed"], steady: () => pressed }, past);
 }
 async function route() {
   const hash = location.hash.slice(1);

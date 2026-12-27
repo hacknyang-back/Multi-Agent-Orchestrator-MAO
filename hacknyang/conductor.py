@@ -11,10 +11,10 @@ manager.py의 것을 그대로 쓴다. 여기서 정하는 것은 셋뿐이다: 
 import asyncio
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from . import gitops, sandbox, split
-from .ledger import ACTIVE, TERMINAL, Conflict, now
+from .ledger import ACTIVE, now
 from .workers import worker_of
 
 RESERVE_MB = 1024  # 서버와 화면, 다른 프로그램 몫으로 남기는 메모리

@@ -396,11 +396,18 @@ def test_a_pass_that_reports_a_serious_problem_goes_to_a_person():
     assert decide("medium")["route"] == "approve"
 
 
-@pytest.mark.parametrize("given,want", [("critical", "high"), ("High", "high"), ("BLOCKER", "high"), ("high ", "high"), ("Medium", "medium"), ("nit", "low"), (None, "low"), ([1], "low")])
+@pytest.mark.parametrize("given,want", [("critical", "high"), ("High", "high"), ("BLOCKER", "high"), ("high ", "high"), ("Medium", "medium"), ("nit", "low"), (None, "low"),
+                                        ("urgent", "high"), ("긴급", "high"), ("높음", "high"), ("p1", "high"), ("사소함", "low"), ([1], "high")])
 def test_severity_words_outside_the_format_are_not_played_down(tmp_path, given, want):
-    """정해 준 말(high·medium·low)이 아닌 'critical'이나 'High'를 low로 바꾸어, 심각한 지적이 사소한 지적이 되었다."""
+    """정해 준 말(high·medium·low)이 아닌 'critical'이나 'High'를 low로 바꾸어, 심각한 지적이 사소한 지적이 되었다.
+    처음 보는 말('urgent')이나 읽을 수 없는 값도 마찬가지다. 모르면 가볍게 넘기지 않고 높음으로 보아 사람에게 간다. 아예 적지 않은 것만 검토의 결론을 따른다."""
     r = parse_review(json.dumps({"verdict": "pass", "findings": [{"severity": given, "path": "a.py", "note": "n"}]}), tmp_path)
     assert r["findings"][0]["severity"] == want
+
+
+def test_a_finding_without_severity_follows_the_verdict(tmp_path):
+    r = parse_review(json.dumps({"verdict": "changes", "findings": [{"path": "a.py", "note": "n"}]}), tmp_path)
+    assert r["findings"][0]["severity"] == "high"
 
 
 def test_verify_keeps_the_worker_unless_told_otherwise(engine):  # noqa: F811

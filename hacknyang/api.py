@@ -38,7 +38,7 @@ mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("font/woff2", ".woff2")
 
 WEB = Path(__file__).parent / "web"
-ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png",
+ASSETS = {"app.js": "app.js", "style.css": "style.css", "hn-tokens.css": "sf/hn-tokens.css", "archon.webp": "archon.webp", "crest.png": "crest.png", "goal.js": "goal.js",
           # 고양이 사무실. 그 화면을 열 때만 내려받는다
           **{name: f"office/{name}" for name in ("office.js", "office-story.js", "office-paint.js", "office-parts.js", "office-walk.js", "office-walk-parts.js", "office.css",
                                                  "office-1600.webp", "office-2760.webp", "office-cats.webp", "office-faces.webp", "office-walk.webp", "office-jua.woff2")}}
@@ -278,11 +278,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             now_hash = app.state.mgr.policies.effective(t["target"]).hash
         except (PolicyError, KeyError):
             now_hash = None
+        goal = app.state.mgr.goals.view(t)
+        if goal and goal.get("items"):  # 목표 화면 하나에서 나눠 맡은 일의 승인까지 볼 수 있게
+            goal["asks"] = [{**a, "item": i["id"]} for i in goal["items"] if i["state"] == "asking" for a in approvals_of(led, i["task"], True)]
         w, aps = worker_of(t), led.all("SELECT kind, step, created_at, decided_at FROM approvals WHERE task_id=?", task_id)
         return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id), "order": order(led, t),
                 "last_seq": led.one("SELECT COALESCE(MAX(seq),0) FROM events WHERE task_id=?", task_id)[0],
                 "pending_approvals": approvals_of(led, task_id, True), "usage": led.usage(task_id),
-                "metrics": audit.metrics(led, task_id), "goal": app.state.mgr.goals.view(t), "budget": app.state.mgr.budget_view(t),
+                "metrics": audit.metrics(led, task_id), "goal": goal, "leftover": t["state"] == "failed" and not t["goal_id"] and app.state.mgr.worktree(task_id).exists(), "budget": app.state.mgr.budget_view(t),
                 "steps": [{**dict(r), "wait_s": audit.waited(aps, r["step"], r["started_at"], r["ended_at"]) if r["ended_at"] else None,
                            "result": json.loads(r["result"]) if r["result"] else None} for r in led.all(
                     "SELECT step,round,status,tree,session_id,worker,attempt,started_at,ended_at,result FROM step_runs "

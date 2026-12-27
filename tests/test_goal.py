@@ -1,10 +1,13 @@
 """나눠 맡기기: 계획 승인, 함께 하기, 합치기, 남은 일 말하기. 공급자 호출 0회."""
 import json
+import sqlite3
 import time
 
 import pytest
 
-from conftest import Server, git
+from conftest import git
+from test_office import cat, office, shot
+from test_web import OVERFLOW, chromium, link, needs_browser  # noqa: F401 — chromium은 픽스처
 
 pytestmark = pytest.mark.server(scenario="split")
 
@@ -43,3 +46,255 @@ def test_a_goal_is_split_run_together_merged_and_approved_once(server):
     assert next(i for i in e["items"] if i["key"] == "goal")["status"] == "pass"
     assert [x["id"] for x in server.get("/tasks", target="demo")] == [gid] and server.get("/board")["open"] == []
     assert not any((server.data / "worktrees").iterdir())
+
+
+# ───────────── 대본대로 움직이는 워커 ─────────────
+
+def say(text="다 했고 시험도 통과했습니다"):
+    return ["done", text]
+
+
+def write(path, text=None):
+    return ["write", path, text or f"# {path}\n"]
+
+
+def item(key, *after, paths=None):
+    return {"id": key, "what": f"{key} 만들기", "paths": paths or [f"docs/{key}.md"], "done": f"{key}가 있다", "after": list(after), "check": []}
+
+
+def play(server, items, acts=None, **more):
+    """계획과 일마다의 동작을 저장소의 대본에 적는다. 적지 않은 일은 제 파일을 하나 쓰고 끝낸다."""
+    d = {"design": [[say(json.dumps({"items": items}, ensure_ascii=False))]], "fix": [[say()]], "implement": [[write("docs/whole.md"), say()]],
+         "items": {i["id"]: (acts or {}).get(i["id"], [[write(i["paths"][0]), say()]]) for i in items}, **more}
+    (server.repo / ".mock.json").write_text(json.dumps(d, ensure_ascii=False))
+    (server.repo / "src/textkit/slugify.py").write_text(SLUGIFY)  # 저장소의 시험은 처음부터 통과한다
+    git(server.repo, "add", "-A")
+    git(server.repo, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "대본")
+
+
+SLUGIFY = 'import re\n\n\ndef slugify(text):\n    return re.sub(r"\\s+", "-", text.strip()).lower()\n'
+script = pytest.mark.server(scenario="script")
+
+
+def states(t):
+    return {i["id"]: i["state"] for i in t["goal"]["items"]}
+
+
+def files(server, gid):
+    return set(git(server.repo, "ls-tree", "-r", "--name-only", f"hn/{gid}").split())
+
+
+def parts(server, gid):
+    """나눠 맡은 일마다 만든 작업의 상태들."""
+    out = {}
+    conn = sqlite3.connect(f"file:{server.data / 'hacknyang.db'}?mode=ro", uri=True)
+    for key, state in conn.execute("SELECT item, state FROM tasks WHERE goal_id=? ORDER BY created_at", (gid,)):
+        out.setdefault(key, []).append(state)
+    conn.close()
+    return out
+
+
+@script
+def test_a_failed_part_stops_only_what_waits_for_it(server):
+    """a가 실패하면 a를 기다리던 b만 시작하지 않고 c와 d는 끝까지 간다. 다 끝났다고 하지 않고, 끝난 것만 모아도 남은 일을 말한다."""
+    play(server, [item("a"), item("b", "a"), item("c"), item("d", "c")], {"a": [[["crash", "모의 죽음"]]]})
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert (t["state"], t["reason"]) == ("stopped", "goal_incomplete") and states(t) == {"a": states(t)["a"], "b": "blocked", "c": "done", "d": "done"}
+    assert states(t)["a"] in ("failed", "stopped") and "b: 앞의 일이 끝나지 않아" in t["last_error"] and "- c" not in t["last_error"]
+    assert git(server.repo, "branch", "--list", "hn/*") == "", "일부만 끝난 목표는 브랜치를 만들지 않는다"
+    server.post(f"/tasks/{gid}/resume", partial=True)
+    finals = []
+    t = approve_all(server, gid, lambda tid, a: finals.append(tid) if a["kind"] == "final" else None)
+    assert (t["state"], t["reason"], finals) == ("succeeded", "goal_partial", [gid])
+    assert {"docs/c.md", "docs/d.md"} <= files(server, gid) and not {"docs/a.md", "docs/b.md"} & files(server, gid)
+    e = server.get(f"/tasks/{gid}/evidence")
+    assert not e["ready"] and next(i for i in e["items"] if i["key"] == "goal")["status"] != "pass"
+    assert "HN-Goal: 2/4" in git(server.repo, "log", "-1", "--format=%B", f"hn/{gid}")
+
+
+@script
+def test_a_person_can_try_the_failed_part_again(server):
+    play(server, [item("a"), item("b", "a"), item("c")], {"a": [[["raw_ask", "docs/zzz.md"], say()], [write("docs/a.md"), say()]]})  # 처음엔 빈 결과를 내고 다 했다고 한다
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    if t["state"] == "stopped":
+        assert states(t)["a"] != "done"
+        server.post(f"/tasks/{gid}/resume")
+        t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and set(states(t).values()) == {"done"} and {"docs/a.md", "docs/b.md", "docs/c.md"} <= files(server, gid)
+    assert all(p.count("succeeded") == 1 for p in parts(server, gid).values())
+
+
+@script
+def test_parts_that_clash_are_redone_on_top_of_the_others(server):
+    """둘이 같은 새 파일을 다르게 만든다. 하나를 나머지 위에서 다시 맡기고, 합친 결과에는 둘 다 있다."""
+    both = "docs/both.md"
+    play(server, [item("a", paths=["docs/a.md", both]), item("b", paths=["docs/b.md", both])],
+         {k: [[write(f"docs/{k}.md"), ["append", both, f"{k}\n"], say()]] for k in "ab"})
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and sorted(git(server.repo, "show", f"hn/{gid}:{both}").split()) == ["a", "b"]
+    assert [e["kind"] for e in server.events(gid)].count("merge_conflict") == 1
+    assert sorted(sum(parts(server, gid).values(), [])) == ["failed", "succeeded", "succeeded"]
+
+
+@script
+def test_a_limit_waits_and_the_goal_goes_on_by_itself(server):
+    """한도에 닿은 일만 기다리고 나머지는 끝난다. 풀리면 사람이 누르지 않아도 이어가고, 끝난 일은 다시 하지 않는다."""
+    play(server, [item("a"), item("b", "a"), item("c")], {"a": [[["limit", "40"], write("docs/a.md"), say()]]})
+    gid = server.new_task()
+    seen = []
+    t = approve_all(server, gid)
+    while t["state"] == "stopped":
+        assert t["resume_at"] and t["reason"] == "usage_limit", (t["reason"], t["last_error"])
+        seen.append(states(t))
+        server.wait(gid, lambda t: t["state"] != "stopped", 90)
+        t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and seen and seen[0]["c"] == "done" and parts(server, gid) == {k: ["succeeded"] for k in "abc"}
+
+
+@script
+def test_a_killed_server_loses_and_repeats_nothing(server):
+    play(server, [item("a"), item("b"), item("c", "a", "b")], {"b": [[["sleep", "5"], write("docs/b.md"), say()]]})
+    gid = server.new_task()
+    end = time.time() + 60
+    while parts(server, gid).get("a") != ["succeeded"]:
+        assert time.time() < end
+        for x in server.get("/board")["open"]:
+            for a in x["asks"]:
+                if a["kind"] in ("split", "tool"):
+                    server.http.post(f"/approvals/{a['id']}/approve")
+        time.sleep(.1)
+    server.kill9()
+    server.start()
+    t = server.wait(gid, "stopped")
+    assert t["reason"] == "server_restart" and states(t)["a"] == "done"
+    server.post(f"/tasks/{gid}/resume")
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and {"docs/a.md", "docs/b.md", "docs/c.md"} <= files(server, gid)
+    assert parts(server, gid) == {k: ["succeeded"] for k in "abc"}, "끝난 일도, 하던 일도 새로 만들지 않는다"
+
+
+@script
+def test_a_goal_is_paused_and_cancelled_as_a_whole(server):
+    play(server, [item("a"), item("b")], {k: [[["sleep", "30"], say()]] for k in "ab"})
+    gid = server.new_task()
+    server.post(f"/approvals/{server.pending(gid)['id']}/approve")
+    t = server.wait(gid, lambda t: t["goal"] and set(states(t).values()) == {"running"})
+    one = t["goal"]["items"][0]["task"]
+    for path, body in (("pause", {}), ("resume", {}), ("cancel", {}), ("verify", {}), ("clean", {}), ("remote", {"profile": "windows-smoke"})):
+        assert server.http.post(f"/tasks/{one}/{path}", json=body).status_code == 409, path
+    server.post(f"/tasks/{gid}/pause")
+    assert set(states(server.wait(gid, "stopped")).values()) == {"stopped"}
+    server.post(f"/tasks/{gid}/resume")
+    server.wait(gid, lambda t: set(states(t).values()) == {"running"})
+    server.post(f"/tasks/{gid}/cancel")
+    assert server.wait(gid, "cancelled") and parts(server, gid) == {"a": ["cancelled"], "b": ["cancelled"]}
+    time.sleep(1)
+    assert not any((server.data / "worktrees").iterdir()) and git(server.repo, "branch", "--list", "hn/*") == ""
+
+
+@script
+def test_a_decision_does_not_wait_for_the_other_task(server):
+    """최종 승인을 누르면, 같은 프로젝트에서 다른 작업이 오래 돌고 있어도 곧 확정된다."""
+    play(server, [item("a")])
+    first = server.new_task()
+    while (t := server.get(f"/tasks/{first}"))["step"] != "final_approval":
+        for a in t["pending_approvals"]:
+            if a["kind"] == "tool":
+                server.http.post(f"/approvals/{a['id']}/approve")
+        time.sleep(.05)
+    ask = server.pending(first, "final")
+    play(server, [item("a")], design=[[["sleep", "60"], say("계획")]])
+    second = server.new_task()
+    server.wait(second, "running")
+    t0 = time.time()
+    server.post(f"/approvals/{ask['id']}/approve")
+    server.wait(first, "succeeded", 30)
+    assert server.get(f"/tasks/{second}")["state"] == "running" and time.time() - t0 < 30
+
+
+@pytest.mark.server(scenario="always_fail")
+def test_a_failed_task_folder_can_be_cleaned(server):
+    gid = server.post("/tasks", 201, target="demo", task="slugify를 추가하라", split=False)["id"]
+    assert server.http.post(f"/tasks/{gid}/clean").status_code == 409, "하는 중인 작업의 폴더는 지우지 않는다"
+    t = approve_all(server, gid)
+    if t["state"] == "stopped":
+        pytest.skip(f"이 정책에서는 실패가 아니라 멈춤으로 끝난다: {t['reason']}")
+    assert t["state"] == "failed" and (server.data / "worktrees" / gid).exists() and server.get(f"/tasks/{gid}")["leftover"]
+    server.post(f"/tasks/{gid}/clean")
+    assert not (server.data / "worktrees" / gid).exists() and not server.get(f"/tasks/{gid}")["leftover"] and server.events(gid)
+
+
+# ───────────── 화면 ─────────────
+
+@needs_browser
+def test_a_split_goal_on_screen(server, chromium):  # noqa: F811
+    """시작 화면에서 맡기고, 나눈 계획을 보고 승인하고, 일마다의 진행을 보고, 합친 결과를 한 번 확정한다. 휴대폰 너비에서도 넘치지 않는다."""
+    p = chromium.page(link(server), width=360, height=800)
+    p.see("프로젝트")
+    p.js("location.hash = '#/p/demo'")
+    p.see("큰 일이면 나눠서 함께 맡기기")
+    fits = lambda: p.js("innerWidth") == 360 and p.js(OVERFLOW.replace("WIDTH", "360")) == []  # noqa: E731
+    assert fits()
+    p.type("textarea", "slugify와 제목 함수를 만들고 사용법을 적어라")
+    p.click("작업 시작")
+    p.see("이렇게 나눠서 할까요?")
+    text = p.text()
+    for want in ("일 3개로 나눴습니다", "바꿀 곳", "USAGE.md", "끝났다는 기준", "먼저 끝날 일", "slugify, titles", "파일 쓰기는 지금처럼 하나씩 묻고"):
+        assert want in text, (want, text)
+    assert fits()
+    shot(p, "goal-plan-360")
+    p.click("승인")
+    p.see("나눠 맡은 일 3개 가운데 0개 끝남")
+    p.see("파일 쓰기를 승인할까요?")
+    assert fits()
+    shot(p, "goal-parts-360")
+    for n in range(3):
+        p.until("[...document.querySelectorAll('h2')].some(h => h.textContent.endsWith('파일 쓰기를 승인할까요?'))")
+        head = p.js("[...document.querySelectorAll('h2')].find(h => h.textContent.endsWith('파일 쓰기를 승인할까요?')).textContent")
+        p.click("승인")
+        p.until(f"![...document.querySelectorAll('h2')].some(h => h.textContent === {json.dumps(head)})")
+    p.see("이 결과를 확정할까요?")
+    assert p.text().count("들어 있음") == 3 and fits()
+    shot(p, "goal-final-360")
+    p.click("승인")
+    p.see("나눠 맡은 일 3개 가운데 3개 끝남")
+    gid = p.js("location.hash.split('/')[2]")
+    server.wait(gid, "succeeded")
+    p.js("location.hash = '#/'")
+    p.see("최근 끝난 작업")
+    assert p.text().count("slugify와 제목 함수를") == 1, "나눠 맡은 일은 목표 하나로 보인다"
+    assert p.problems() == []
+
+
+@needs_browser
+@pytest.mark.server(scenario="split_slow", HN_PARTS="2")
+def test_each_cat_shows_its_own_part(server, chromium):  # noqa: F811
+    """함께 하는 냥이들이 저마다 무엇을 맡았는지 말하고, 계획의 승인도 사무실에서 한다."""
+    p = office(server, chromium, width=1440)
+    gid = server.new_task()
+    p.see("아르콘이 나눈 계획의 승인을 기다립니다")
+    p.click("보고 결정하기")
+    p.see("이렇게 나눠서 할까요?")
+    p.click("승인")
+    end = time.time() + 40
+    while True:  # 만든 차례로 돌아가며 맡으므로, 누가 맡았는지가 아니라 두 냥이가 서로 다른 일을 말하는지 본다
+        said = [cat(p, n) for n in ("프롬프트", "독", "큐브")]
+        if any(s.startswith("slugify: ") for s in said) and any(s.startswith("titles: ") for s in said):
+            break
+        assert time.time() < end, said
+        time.sleep(.1)
+    assert "지휘하는 중" in cat(p, "아르콘") and "작업 1건이 진행 중입니다" in p.text()
+    time.sleep(2)
+    shot(p, "office-parts")
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded"
+    p.see("아르콘이 나눠 맡긴 일 3개를 합쳤습니다", 60)
+    p.see("작업이 모두 끝났습니다", 60)
+    assert p.js("[...document.querySelectorAll('.stages li')].every(l => l.className === 'done')"), p.js("[...document.querySelectorAll('.stages li')].map(l => l.className)")
+    p.js(f"location.hash = '#/office/{gid}'")
+    p.see("사무실 다시 보기")
+    p.see("이 작업의 기록입니다", 120)
+    assert p.problems() == []

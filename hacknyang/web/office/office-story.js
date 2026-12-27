@@ -28,14 +28,14 @@ export const CATS = {
 };
 /** 걷는 냥이가 지금 갈 곳. st는 가장 급한 일의 상태, fresh는 새로 맡은 일의 구슬을 아직 받지 않았는가, free는 쉬는 사무실에서 책을 보러 나섰는가. 일이 언제나 먼저다 */
 export const goal = (st, fresh, free) => st === "wait" ? "moon" : fresh ? "neo" : free && st === "rest" ? "shelf" : "home";
-const HOME = { design: "neo", test: "scout", policy: "aegis", code_review: "loupe", req_review: "sentinel", judge: "archon", plan: "archon", final: "archon", commit: "vault", remote: "access" };
+const HOME = { design: "neo", test: "scout", policy: "aegis", code_review: "loupe", req_review: "sentinel", judge: "archon", plan: "archon", split: "archon", work: "archon", final: "archon", commit: "vault", remote: "access" };
 /** 구현은 작업마다 돌아가며 맡는다. 만든 차례(order)로 고르므로 다시 열어도, 다시 재생해도 같은 냥이다. */
 const BUILDERS = ["prompt", "dock", "cube"];
 export const STAGES = [["design", "설계"], ["implement", "구현"], ["test", "시험"], ["policy", "정책 검사"], ["code_review", "코드 리뷰"], ["req_review", "요구사항 검증"], ["judge", "통합 판정"], ["final", "최종 승인"], ["commit", "커밋과 태그"]];
 const AT = Object.fromEntries(STAGES.map(([k], i) => [k, i]));
-const LABEL = { design: "설계", implement: "구현", test: "시험", policy: "정책 검사", code_review: "리뷰", req_review: "검증", judge: "판정", plan: "수정 계획", commit: "보관", remote: "원격 빌드" };
+const LABEL = { design: "설계", implement: "구현", test: "시험", policy: "정책 검사", code_review: "리뷰", req_review: "검증", judge: "판정", plan: "수정 계획", commit: "보관", remote: "원격 빌드", split: "승인 요청", work: "지휘" };
 /** 진행판의 네 칸: 설계, 구현, 검증, 확정 */
-const COLUMN = { design: 0, implement: 1, plan: 1, test: 2, policy: 2, code_review: 2, req_review: 2, judge: 3, final: 3, commit: 3, remote: 3 };
+const COLUMN = { design: 0, split: 0, implement: 1, work: 1, plan: 1, test: 2, policy: 2, code_review: 2, req_review: 2, judge: 3, final: 3, commit: 3, remote: 3 };
 const TOOL = { Read: "읽는 중", Glob: "파일을 찾는 중", Grep: "내용을 찾는 중", Write: "쓰는 중", Edit: "고치는 중" };
 const REMOTE = {
   checking: "보내기 전에 확인합니다", sending: "보냅니다", running: "원격에서 돌립니다", cancel_requested: "취소해 달라고 했습니다", collecting: "결과를 확인합니다",
@@ -62,7 +62,7 @@ export function createStory(say) {
   function put(t, step, who, st, more = {}) {
     const old = t.jobs.get(step), job = { cat: who, st, label: LABEL[step], ...more };
     t.jobs.set(step, job);
-    return [old && old.cat !== who ? ["job", old.cat, key(t, step), null] : null, ["job", who, key(t, step), { ...job, title: t.title, worker: more.worker ?? old?.worker }]];
+    return [old && old.cat !== who ? ["job", old.cat, key(t, step), null] : null, ["job", who, key(t, step), { ...job, title: t.title, item: t.item, worker: more.worker ?? old?.worker }]];
   }
   function take(t, step, hop = false) {
     const old = t.jobs.get(step);
@@ -100,9 +100,12 @@ export function createStory(say) {
 
   function state(t, d) {
     const over = ["succeeded", "failed", "cancelled"].includes(d.to);
+    if (d.from === null && t.goal_id) return { text: null, hold: 0, acts: [note(t, "implement")] };  // 맡긴 말은 목표의 기록(part_started)이 한다
+    if (over && t.goal_id && d.to === "succeeded") return { text: `나눠 맡은 일 '${t.title}'이 끝났습니다`, hold: 1, acts: [...clear(t), ["note", t.id, { col: 2, mark: "done", tone: t.tone }]] };
     if (d.from === null) return { text: `아틀라스가 새 요청을 받았습니다: ${t.title}`, hold: 1.8, acts: [["flash", "atlas", "새 요청", 6], ["paper", "atlas", null], note(t, "design")] };
     if (over) {
       const acts = clear(t), step = t.last ?? "design";
+      if (d.to === "succeeded" && d.reason === "goal_partial") return { text: "끝난 일만 확정했습니다. 남은 일이 있습니다", hold: 2, acts: [...acts, ["note", t.id, { col: 3, mark: "off", tone: t.tone }]] };
       if (d.to === "succeeded") return { text: "작업이 모두 끝났습니다", hold: 3, acts: [...acts, ["note", t.id, { col: 3, mark: "done", tone: t.tone }], ["party"]] };
       halt(t);
       return { text: d.to === "failed" ? `작업이 실패로 끝났습니다. ${say.why(d.reason)}` : "작업을 취소했습니다", hold: 1.5, acts: [...acts, ["note", t.id, { col: COLUMN[step] ?? 0, mark: "off", tone: t.tone }]] };
@@ -164,6 +167,18 @@ export function createStory(say) {
       t.asks.set(d.request_id, { step, path: d.path });
       return { text: `${ga(cat(who))} ${d.path} 파일을 써도 되는지 묻습니다`, hold: 1.4, acts: [...put(t, step, who, "wait", { worker: old?.worker, label: "승인 요청", doing: `${d.path} 쓰기 승인을 기다리는 중` }), ["ask", d.request_id, who], note(t, step, "wait")] };
     },
+    plan_ready(t, d) {
+      t.asks.set(d.request_id, { step: "split" });
+      return { text: "아르콘이 일을 나눈 계획을 보여 줍니다", hold: 1.6, acts: [...put(t, "split", "archon", "wait", { label: "승인 요청", doing: "나눈 계획의 승인을 기다리는 중" }), ["ask", d.request_id, "archon"], note(t, "split", "wait")] };
+    },
+    plan_rejected: (t, d) => ({ text: d.again ? "나눈 계획을 쓸 수 없어 다시 세웁니다" : "나눈 계획을 쓸 수 없습니다", hold: 1.2, acts: [note(t, "design", "stuck")] }),
+    part_started(t, d) {
+      const first = t.jobs.has("work") ? [] : put(t, "work", "archon", "work", { doing: "나눠 맡긴 일을 지휘하는 중" });
+      if (t.steps.implement?.st !== "on") mark(t, "implement", "on", "archon");
+      return { text: `아르콘이 '${tasks.get(d.task)?.title ?? d.item}' 일을 ${d.again ? "다시 " : ""}맡겼습니다`, hold: .8, acts: [...first, note(t, "work")] };
+    },
+    merged(t, d) { mark(t, "implement", "done"); return { text: `아르콘이 나눠 맡긴 일 ${d.items.length}개를 합쳤습니다`, hold: 1.2, acts: take(t, "work", true) }; },
+    merge_conflict: (t) => ({ text: "두 일이 같은 곳을 다르게 바꿔, 하나를 다시 맡깁니다", hold: 1.6, acts: [note(t, "work", "stuck")] }),
     final_approval_requested(t, d) {
       t.asks.set(d.request_id, { step: "final" }); mark(t, "final", "wait", "me");
       return { text: "아르콘이 최종 승인을 기다립니다", hold: 1.6, acts: [...put(t, "final", "archon", "wait", { label: "승인 요청", doing: "최종 승인을 기다리는 중" }), ["ask", d.request_id, "archon"], note(t, "final", "wait")] };
@@ -175,6 +190,7 @@ export function createStory(say) {
         if (job) acts.push(...put(t, step, job.cat, "work", { worker: job.worker, doing: ok ? `${what} 쓰는 중` : "거절한 까닭을 읽는 중" }), note(t, step));
         return { text: `${what} 쓰기를 ${ok ? "승인" : "거절"}했습니다`, hold: 1.8, acts };
       }
+      if (a?.step === "split") return { text: { approved: "나눈 계획을 승인했습니다", rework: "계획을 다시 세워 달라고 했습니다" }[d.decision] ?? "나눈 계획을 거절했습니다", hold: 1.4, acts: [...acts, ...take(t, "split", ok), note(t, ok ? "work" : "design")] };
       mark(t, "final", ok ? "done" : "bad", "me");
       return { text: { approved: "결과를 최종 승인했습니다", rework: "고쳐서 다시 올려 달라고 했습니다" }[d.decision] ?? "결과를 거절했습니다", hold: 1.8, acts: [...acts, ...take(t, "final", ok), ...(d.decision === "rework" ? [...stuck(t), note(t, "implement", "stuck")] : [note(t, "final")])] };
     },

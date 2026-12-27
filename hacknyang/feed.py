@@ -2,7 +2,7 @@
 
 원장을 읽기만 한다. 새로 판단하는 것은 없고, 작업마다 마지막으로 보낸 seq 다음의 기록만 이어 보낸다.
 첫 소식(start)은 아직 끝나지 않은 작업과 최근 끝난 작업의 기록 전체다. 끊겼다가 다시 이으면 처음부터 다시 받는다.
-에이전트의 글, 시험 출력, 파일 내용은 보내지 않는다. 그것은 작업 화면이 작업 하나씩 읽는다.
+에이전트의 글, 시험 출력, 파일 내용은 보내지 않는다(나눠 맡은 일의 이름만 예외다. 사람이 승인한 계획에 적힌 것이다). 그것은 작업 화면이 작업 하나씩 읽는다.
 """
 import json
 from datetime import datetime, timezone
@@ -18,7 +18,7 @@ FIELDS = {
     "tool_request": ("tool", "path"), "approval_needed": ("request_id", "path"), "final_approval_requested": ("request_id",),
     "approval_decided": ("request_id", "kind", "decision", "subject"), "approval_void": ("request_id", "reason"), "approval_expired": ("request_id",),
     "usage_limit": ("worker", "until"), "usage_limit_cleared": ("worker", "why"), "worker_switched": ("from", "to"),
-    "plan_ready": ("request_id", "items"), "plan_rejected": ("again",), "part_started": ("item", "task", "again"), "merged": ("items", "left"), "merge_conflict": ("item", "paths"),
+    "plan_ready": ("request_id",), "plan_rejected": ("again",), "part_started": ("item", "task", "again"), "merged": ("items", "left"), "merge_conflict": ("item", "paths"),
     "side_effect": ("key", "status"), "evidence_written": (), "remote_planned": ("request_id",), "remote_state": ("request_id", "from", "to"),
 }
 _SELECT = f"SELECT task_id, seq, ts, kind, step, data FROM events WHERE task_id=? AND seq>? AND kind IN ({','.join('?' * len(FIELDS))}) ORDER BY seq"
