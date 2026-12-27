@@ -573,3 +573,53 @@ def test_a_finished_task_leaves_no_run_folder(server):
     while (left := os.listdir(server.data / "run")) and time.time() < end:
         time.sleep(0.05)
     assert left == []
+
+
+# ── 기록을 쓸 수 없을 때 ──
+
+def test_a_full_disk_does_not_leave_a_task_running_forever(engine):  # noqa: F811
+    """디스크가 차면 '멈췄다'는 기록도 쓰지 못한다. 서버를 다시 켤 때까지 '실행 중'으로 남고 호출도 정산되지 않았다(v0.4.0까지)."""
+    m = engine
+    with m.led.tx() as db:
+        db.execute("UPDATE tasks SET state='running' WHERE id='t1'")
+        db.execute("INSERT INTO attempts(task_id,n,owner,started_at) VALUES('t1',9,'x',?)", (now(),))
+        db.execute("INSERT INTO calls(id,task_id,target,step,round,attempt,mode,reserved,state,started_at,worker) VALUES('c1','t1','demo','design',0,1,'mock',0,'reserved',?,'mock')", (now(),))
+    m.jobs["t1"] = object()  # 도는 동안에는 건드리지 않는다
+    assert m.mend() == [] and m.led.task("t1")["state"] == "running" and m.led.one("SELECT state FROM calls WHERE id='c1'")["state"] == "reserved"
+    del m.jobs["t1"]
+    assert m.mend() == ["t1"]
+    t = m.led.task("t1")
+    assert (t["state"], t["reason"]) == ("stopped", "record_failed") and m.led.one("SELECT state FROM calls WHERE id='c1'")["state"] != "reserved"
+    assert m.led.one("SELECT 1 FROM attempts WHERE task_id='t1' AND ended_at IS NULL") is None
+    before = m.led.one("SELECT COUNT(*) FROM events")[0]
+    assert m.mend() == [] and m.led.one("SELECT COUNT(*) FROM events")[0] == before, "고칠 것이 없으면 아무것도 쓰지 않는다"
+
+
+def test_mending_leaves_a_waiting_final_approval_alone(engine):  # noqa: F811
+    m = engine
+    with m.led.tx() as db:
+        db.execute("UPDATE tasks SET state='waiting_approval' WHERE id='t1'")
+        db.execute("INSERT INTO approvals(id,task_id,attempt,kind,step,subject,input_hash,summary,state,created_at) VALUES('a9','t1',1,'final','final','x','x','{}','pending',?)", (now(),))
+    assert m.mend() == [] and m.led.task("t1")["state"] == "waiting_approval"
+
+
+def test_the_ledger_works_again_after_the_disk_was_full(tmp_path):
+    """진짜 SQLITE_FULL. 실패한 거래가 열린 채 남아 그 뒤의 모든 기록을 막지 않는다."""
+    from hacknyang.ledger import Ledger
+    led = Ledger(tmp_path / "l.db")
+    pages = led.db.execute("PRAGMA page_count").fetchone()[0]
+    with led.tx() as db:
+        db.execute("CREATE TABLE t(x)")
+    led.db.execute(f"PRAGMA max_page_count={pages + 5}")
+    with pytest.raises(sqlite3.OperationalError, match="full"):
+        with led.tx() as db:
+            for _ in range(200):
+                db.execute("INSERT INTO t VALUES(?)", ("가" * 3000,))
+    led.db.execute(f"PRAGMA max_page_count={pages + 5000}")
+    with pytest.raises(ValueError):  # 쓰다가 다른 오류로 끊긴 거래도 남기지 않는다
+        with led.tx() as db:
+            db.execute("INSERT INTO t VALUES('끊김')")
+            raise ValueError
+    with led.tx() as db:
+        db.execute("INSERT INTO t VALUES('다음')")
+    assert [r[0] for r in led.all("SELECT x FROM t")] == ["다음"]

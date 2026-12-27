@@ -450,6 +450,7 @@ class Manager:
             try:
                 if self.jobs:  # 갑자기 꺼졌을 때 언제까지 살아 있었는지 안다. 쉬는 동안에는 디스크를 건드리지 않는다
                     self.cfg.alive.touch()
+                self.mend()
                 for t in self.led.all("SELECT id, resume_at FROM tasks WHERE state='stopped' AND resume_at IS NOT NULL AND goal_id IS NULL ORDER BY resume_at"):  # 나눠 맡은 일은 목표가 이어간다
                     if datetime.fromisoformat(t["resume_at"]) <= datetime.now(timezone.utc):
                         self.led.transition(t["id"], "queued", ("stopped",), "auto_resume")
@@ -555,12 +556,39 @@ class Manager:
                            (down, t["id"]))
                 self.led.void_pending(db, t["id"], why="server_restart")
                 self.led.transition(t["id"], "stopped", ACTIVE, "server_restart", db, leftover_units=leftovers, down_since=down)
-            for c in self.led.all("SELECT * FROM calls WHERE task_id=? AND state='reserved'", t["id"]):
-                self._close_call(c["id"], sent=None)  # 서버와 함께 죽은 호출의 사용량은 알 수 없다
+            self._close_lost_calls(t["id"], down)
+            stopped.append(t["id"])
+        for c in self.led.all("SELECT DISTINCT task_id FROM calls WHERE state='reserved'"):  # 작업은 끝을 적었지만 호출의 끝은 적지 못하고 죽었다
+            self._close_lost_calls(c["task_id"])
+        return {"stopped": stopped, "leftover_units": leftovers}
+
+    def _close_lost_calls(self, task_id, down=None):
+        """도는 것이 없는 작업에 남은 호출을 닫는다. 얼마나 썼는지는 알 수 없으므로 0이라고 하지 않는다."""
+        for c in self.led.all("SELECT * FROM calls WHERE task_id=? AND state='reserved'", task_id):
+            self._close_call(c["id"], sent=None)
+            if down:
                 with self.led.tx() as db:
                     db.execute("UPDATE calls SET ended_at=? WHERE id=?", (max(c["started_at"], down), c["id"]))
-            stopped.append(t["id"])
-        return {"stopped": stopped, "leftover_units": leftovers}
+
+    def mend(self) -> list[str]:
+        """도는 것이 없는데 돈다고 적힌 작업을 멈춤으로 바로잡는다.
+
+        디스크가 차면 '멈췄다'는 기록도 쓰지 못한다. 그대로 두면 서버를 다시 켤 때까지 영원히 '실행 중'이다. 쓸 수 있게 되면 그때 적는다.
+        상태를 바꾸고 실행을 띄우기까지에는 기다리는 곳(await)이 없으므로, 여기서 보이는 것은 정말 잃어버린 것뿐이다."""
+        lost = []
+        for t in self.led.all(f"SELECT id, state FROM tasks WHERE state IN ({','.join('?' * len(ACTIVE))})", *ACTIVE):
+            if t["id"] in self.jobs or t["state"] == "waiting_approval" and self.led.one("SELECT 1 FROM approvals WHERE task_id=? AND kind='final' AND state='pending'", t["id"]):
+                continue
+            with self.led.tx() as db:
+                db.execute("UPDATE attempts SET ended_at=?, outcome='record_failed' WHERE task_id=? AND ended_at IS NULL", (now(), t["id"]))
+                self.led.void_pending(db, t["id"], why="record_failed")
+                self.led.transition(t["id"], "stopped", ACTIVE, "record_failed", db)
+                db.execute("UPDATE tasks SET last_error=? WHERE id=?", ("record_failed: 멈춘 때의 기록을 저장하지 못했습니다. 디스크 여유를 확인한 뒤 재개하세요", t["id"]))
+            lost.append(t["id"])
+        for c in self.led.all("SELECT DISTINCT task_id FROM calls WHERE state='reserved'"):
+            if c["task_id"] not in self.jobs:
+                self._close_lost_calls(c["task_id"])
+        return lost
 
     async def shutdown(self):
         if self.clock:
@@ -608,6 +636,7 @@ class Manager:
                 return
             outcome = "interrupted"
             try:
+                self._close_lost_calls(task_id)  # 앞 실행이 끝을 적지 못한 호출
                 outcome = await self._drive(task_id)
             except Fail as e:
                 outcome = self._settle(task_id, "failed", e)

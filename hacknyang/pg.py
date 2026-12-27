@@ -68,6 +68,9 @@ class PgLedger(Ledger):
         self.on_lost = on_lost
         super().__init__(where, secrets, **more)
 
+    def _undo(self):
+        self.db.execute("ROLLBACK")  # 열린 거래가 없으면 PostgreSQL은 경고만 한다
+
     def _open(self, where):
         schema = where["schema"]
         if not SCHEMA.fullmatch(schema):

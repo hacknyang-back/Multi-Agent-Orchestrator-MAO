@@ -161,13 +161,18 @@ class Ledger:
         self.db.execute(self.BEGIN)
         try:
             yield self.db
+            self.db.execute("COMMIT")
         except BaseException:
-            self.db.execute("ROLLBACK")
+            self._undo()
             raise
-        self.db.execute("COMMIT")
         # 원장에 기록한 뒤에만 구독자를 깨운다. 구독자는 항상 DB에서 seq 이후를 다시 읽는다.
         ev, self.changed = self.changed, asyncio.Event()
         ev.set()
+
+    def _undo(self):
+        """디스크가 차면 COMMIT이 실패하고 거래가 열린 채 남거나, SQLite가 이미 되돌려 놓는다. 어느 쪽이든 다음 거래를 막지 않게 한다."""
+        if self.db.in_transaction:
+            self.db.execute("ROLLBACK")
 
     def redact(self, text: str) -> str:
         for s in self.secrets:

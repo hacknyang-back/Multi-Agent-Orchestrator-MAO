@@ -6,6 +6,7 @@ import time
 import pytest
 
 from conftest import git
+from test_audit import engine  # noqa: F401
 from test_office import cat, office, shot
 from test_web import OVERFLOW, chromium, link, needs_browser  # noqa: F401 — chromium은 픽스처
 
@@ -236,6 +237,34 @@ def test_a_failed_task_folder_can_be_cleaned(server):
     assert t["state"] == "failed" and (server.data / "worktrees" / gid).exists() and server.get(f"/tasks/{gid}")["leftover"]
     server.post(f"/tasks/{gid}/clean")
     assert not (server.data / "worktrees" / gid).exists() and not server.get(f"/tasks/{gid}")["leftover"] and server.events(gid)
+
+
+# ───────────── 서버 없이 ─────────────
+
+def test_how_many_run_together_follows_memory_and_the_setting(engine, monkeypatch):  # noqa: F811
+    m = engine
+    goal, need = m.led.task("t1"), m._guard("t1").setting("sandbox_mem_mb", m.cfg.sandbox_mem_mb)
+    monkeypatch.setattr(type(m.cfg), "free_mb", staticmethod(lambda: need + 1023))
+    assert m.goals.room(goal, 0) and not m.goals.room(goal, 1), "메모리가 모자라도 하나는 돈다. 더하지는 않는다"
+    monkeypatch.setattr(type(m.cfg), "free_mb", staticmethod(lambda: need + 1024))
+    assert m.cfg.parts == 2 and m.goals.room(goal, 1) and not m.goals.room(goal, 2), "기본은 둘까지"
+
+
+def test_a_plan_changed_after_approval_is_not_run(engine):  # noqa: F811
+    from hacknyang import split
+    from hacknyang.manager import Stop
+    m, items = engine, [{"id": k, "what": k, "paths": [f"{k}.md"], "done": "있다", "after": [], "check": []} for k in "ab"]
+    goal = m.led.task("t1")
+    digest = split.digest(items, goal["base_commit"], goal["prompt"])
+    with m.led.tx() as db:
+        db.execute("INSERT INTO approvals(id,task_id,attempt,kind,step,subject,input_hash,summary,state,created_at) VALUES('p1','t1',1,'final','split','x',?,?,'approved','2026-01-01')",
+                   (digest, json.dumps({"plan": {"items": items}})))
+    assert [i["id"] for i in m.goals.plan("t1")] == ["a", "b"]
+    items[1]["paths"] = ["secrets/"]
+    with m.led.tx() as db:
+        db.execute("UPDATE approvals SET summary=? WHERE id='p1'", (json.dumps({"plan": {"items": items}}),))
+    with pytest.raises(Stop, match="approval_mismatch"):
+        m.goals.plan("t1")
 
 
 # ───────────── 화면 ─────────────
