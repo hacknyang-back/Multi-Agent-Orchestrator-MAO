@@ -144,6 +144,9 @@ def main():
     for i, act in enumerate(acts):
         if i < state["done"].get(key, 0) and act[0] != "done":
             continue  # 이전 실행에서 끝낸 동작은 반복하지 않는다. 답은 엔진이 받지 못했을 수 있으므로 다시 낸다
+        if act[0] == "append":  # 지금 내용 뒤에 더해 쓴다
+            old = os.path.join(policy.WORK, act[1])
+            act = ("write", act[1], (open(old).read() if os.path.exists(old) else "") + act[2])
         kind, use = act[0], f"{key}:{i}"
         if kind == "say":
             emit("message", text=act[1])

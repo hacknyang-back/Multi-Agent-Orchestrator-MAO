@@ -304,6 +304,14 @@ class Conductor:
         gitops.add_worktree(repo, wt, commit)
         return {"next": "test", "why": f"일 {len(done)}개를 합침"}
 
+    def left_checks(self, goal) -> list[str]:
+        """사람이 끝난 것만 모으라고 했을 때 돌리지 않을 시험: 빠진 일만 확인하는 것. 끝난 일도 쓰는 시험은 뺄 수 없다."""
+        if self.cfg.target(goal["target"])["check_cmd"] is None:
+            return []
+        st = self.state(goal["id"])
+        used = {c for i in st if i["state"] == "done" for c in i["check"]}
+        return sorted({c for i in st if i["state"] != "done" for c in i["check"]} - used)
+
     def account(self, gid, tree) -> dict | None:
         """맡긴 일이 하나도 빠지지 않고 이 결과물에 들어 있나. 계획의 목록에서 출발해 원장과 Git으로 하나씩 확인한다. 나누지 않은 작업이면 None."""
         items = self.plan(gid)

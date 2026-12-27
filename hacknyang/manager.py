@@ -1267,9 +1267,12 @@ class Manager:
         task = self.led.task(task_id)
         target = self.cfg.target(task["target"])
         self._step_begin(task_id, "test", round_, tree=tree)
-        passed, cmd = None, target["test_cmd"]
+        passed, cmd, skipped = None, target["test_cmd"], []
         if task["goal_id"] and target["check_cmd"] and (own := self.goals.item(task)["check"]):
             cmd = [*target["check_cmd"], *own]  # 다른 일이 아직 없으므로 이 일의 시험만 본다. 전체 시험은 합친 결과에서 돌린다
+        elif task["partial"]:
+            skipped = self.goals.left_checks(task)
+            cmd = [*cmd, *(f"--ignore={p}" for p in skipped)]
         code, output = await self._sandboxed(task, tree, cmd, "test")
         # pytest: 0 통과, 1 시험 실패, 2 수집 오류(대상 코드의 import 실패 포함). 그 밖은 도구·권한 문제이므로 재작업하지 않는다.
         if code not in (0, 1, 2):
@@ -1284,7 +1287,7 @@ class Manager:
             related.append(r["outcome"])
             remaining = remaining or ("" if r["outcome"] == "refuted" else r["output"] or r["outcome"])
         return self._step_done(task_id, "test", round_,
-                               {"tree": tree, "passed": passed, "exit_code": code, "changed": changed, "related": related, "remaining": remaining,
+                               {"tree": tree, "passed": passed, "exit_code": code, "changed": changed, "related": related, "remaining": remaining, **({"skipped": skipped} if skipped else {}),
                                 "output": output[-3000:], "mode": "sandbox"}, kind="test_result")
 
     async def _fails_without(self, task) -> bool:
@@ -1420,7 +1423,8 @@ class Manager:
             warnings.append("두 검토의 판정이 서로 다릅니다")
         goal = self.goals.account(task_id, tree)  # 계획의 목록에서 출발해 빠진 일이 없는지 센다. 빠졌으면 여기서 멈춘다
         if goal and goal["left"]:
-            warnings.insert(0, f"일부만 끝났습니다. 일 {len(goal['items'])}개 가운데 {goal['done']}개만 들어 있습니다. 빠진 일: {', '.join(goal['left'])}")
+            warnings.insert(0, f"일부만 끝났습니다. 일 {len(goal['items'])}개 가운데 {goal['done']}개만 들어 있습니다. 빠진 일: {', '.join(goal['left'])}"
+                            + (f". 빠진 일의 시험은 돌리지 않았습니다: {', '.join(test['skipped'])}" if test.get("skipped") else ""))
         unverified = [] if task["live"] else ["워커가 Fake(모의)입니다. 실제 AI 실행과 사용량은 검증되지 않았습니다"]
         if self.mode(task) == "stub":
             unverified.append("API가 로컬 스텁(무과금 대역)입니다. 실제 모델 응답과 과금은 검증되지 않았습니다")
