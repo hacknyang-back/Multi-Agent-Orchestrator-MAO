@@ -59,6 +59,7 @@ class StartBody(Body):
     task: str = Field(min_length=1, max_length=4000, pattern=NO_NUL)
     live: bool = False  # 유료 API를 쓰겠다는 확인. 구독 워커에는 필요 없다
     worker: WorkerKey | None = None  # 적지 않으면 모의 워커(live면 유료 API)
+    split: bool = True  # 큰 일이면 워커가 나눠도 되는가. 나눈 계획은 사람이 승인해야 실행된다
 
     @field_validator("task")
     @classmethod
@@ -71,6 +72,10 @@ class StartBody(Body):
 class ResumeBody(Body):
     live: bool = False
     worker: WorkerKey | None = None
+
+
+class ContinueBody(ResumeBody):
+    partial: bool = False  # 나눈 일 가운데 끝난 것만 모아 확인받는다
 
 
 class DenyBody(Body):
@@ -264,7 +269,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return {**dict(t), "live": bool(t["live"]), "worker": w.key, "worker_title": w.title, "billing": w.billing, "mode": app.state.mgr.mode(t), "policy_current": t["policy_hash"] in (None, now_hash), "attempt": led.attempt(task_id), "order": order(led, t),
                 "last_seq": led.one("SELECT COALESCE(MAX(seq),0) FROM events WHERE task_id=?", task_id)[0],
                 "pending_approvals": approvals_of(led, task_id, True), "usage": led.usage(task_id),
-                "metrics": audit.metrics(led, task_id), "budget": app.state.mgr.budget_view(t),
+                "metrics": audit.metrics(led, task_id), "goal": app.state.mgr.goals.view(t), "budget": app.state.mgr.budget_view(t),
                 "steps": [{**dict(r), "wait_s": audit.waited(aps, r["step"], r["started_at"], r["ended_at"]) if r["ended_at"] else None,
                            "result": json.loads(r["result"]) if r["result"] else None} for r in led.all(
                     "SELECT step,round,status,tree,session_id,worker,attempt,started_at,ended_at,result FROM step_runs "
@@ -274,12 +279,12 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.post("/tasks", status_code=201, dependencies=[Depends(auth)])
     async def start(body: StartBody, idempotency_key: str | None = Header(default=None, min_length=8, max_length=100)):
-        task_id = call(app.state.mgr.start, body.target, body.task, body.live, idempotency_key, body.worker)
+        task_id = call(app.state.mgr.start, body.target, body.task, body.live, idempotency_key, body.worker, body.split)
         return view(app.state.led, task_id)
 
     @app.get("/targets", dependencies=[Depends(auth)])
     async def targets():
-        rows = app.state.led.all("SELECT target, state, COUNT(*) AS n FROM tasks GROUP BY target, state")
+        rows = app.state.led.all("SELECT target, state, COUNT(*) AS n FROM tasks WHERE goal_id IS NULL GROUP BY target, state")
         return {"live_enabled": cfg.live, "targets": [
             {"name": name, "problem": (problem := cfg.target_problem(name, t)), "repo": None if problem else Path(t["repo"]).name, "protected": [] if problem else t.get("protected", []),
              "states": {r["state"]: r["n"] for r in rows if r["target"] == name}} for name, t in cfg.targets().items()]}
@@ -323,7 +328,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.get("/tasks", dependencies=[Depends(auth)])
     async def tasks(target: str, limit: int = Query(default=50, ge=1, le=200)):
         return [{**dict(r), "live": bool(r["live"])} for r in app.state.led.all(
-            "SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks WHERE target=? "
+            "SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at FROM tasks WHERE target=? AND goal_id IS NULL "
             "ORDER BY created_at DESC LIMIT ?", target, limit)]
 
     @app.get("/tasks/{task_id}", dependencies=[Depends(auth)])
@@ -376,8 +381,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return view(app.state.led, task_id)
 
     @app.post("/tasks/{task_id}/resume", dependencies=[Depends(auth)])
-    async def resume(task_id: str, body: ResumeBody | None = None):
-        call(app.state.mgr.resume, task_id, bool(body and body.live), body and body.worker)
+    async def resume(task_id: str, body: ContinueBody | None = None):
+        call(app.state.mgr.resume, task_id, bool(body and body.live), body and body.worker, bool(body and body.partial))
         return view(app.state.led, task_id)
 
     @app.post("/tasks/{task_id}/cancel", dependencies=[Depends(auth)])

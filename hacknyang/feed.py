@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timezone
 
 from . import audit
+from .ledger import TERMINAL
 from .remote import OPEN
 
 # 사무실의 움직임이 되는 기록과, 그 기록에서 보내는 항목
@@ -17,6 +18,7 @@ FIELDS = {
     "tool_request": ("tool", "path"), "approval_needed": ("request_id", "path"), "final_approval_requested": ("request_id",),
     "approval_decided": ("request_id", "kind", "decision", "subject"), "approval_void": ("request_id", "reason"), "approval_expired": ("request_id",),
     "usage_limit": ("worker", "until"), "usage_limit_cleared": ("worker", "why"), "worker_switched": ("from", "to"),
+    "plan_ready": ("request_id", "items"), "plan_rejected": ("again",), "part_started": ("item", "task", "again"), "merged": ("items", "left"), "merge_conflict": ("item", "paths"),
     "side_effect": ("key", "status"), "evidence_written": (), "remote_planned": ("request_id",), "remote_state": ("request_id", "from", "to"),
 }
 _SELECT = f"SELECT task_id, seq, ts, kind, step, data FROM events WHERE task_id=? AND seq>? AND kind IN ({','.join('?' * len(FIELDS))}) ORDER BY seq"
@@ -47,6 +49,9 @@ class Feed:
         for r in self.led.all(f"SELECT DISTINCT task_id FROM remote_runs WHERE state IN ({','.join('?' * len(OPEN))})", *OPEN):  # 끝난 작업의 원격 빌드
             if r["task_id"] not in shown:
                 shown[r["task_id"]] = {**dict(self.led.task(r["task_id"])), "asks": []}
+        for t in [t for t in shown.values() if t["state"] not in TERMINAL and not t["goal_id"]]:  # 나눠 맡은 일은 목표가 끝날 때까지 함께 보인다
+            for c in self.led.all("SELECT id,target,prompt,live,worker,state,reason,resume_at,step,created_at,updated_at,goal_id,item FROM tasks WHERE goal_id=?", t["id"]):
+                shown.setdefault(c["id"], {**dict(c), "asks": []})
         for t in shown.values():
             if t["id"] not in self.order:
                 self.order[t["id"]] = order(self.led, t)
@@ -60,7 +65,7 @@ class Feed:
         self.seq = {k: v for k, v in self.seq.items() if k in shown}
         # 작업을 섞어 시각 순으로. 컴퓨터 시계가 뒤로 가도 한 작업 안의 순서(seq)는 바뀌지 않는다
         events = [{k: v for k, v in e.items() if k != "at"} for e in sorted(events, key=lambda e: e["at"])]
-        now = {"tasks": [{**{k: t[k] for k in ("id", "target", "worker", "state", "step", "resume_at")}, "title": audit.title(t["prompt"]), "order": self.order[t["id"]]} for t in shown.values()],
+        now = {"tasks": [{**{k: t[k] for k in ("id", "target", "worker", "state", "step", "resume_at", "goal_id", "item")}, "title": audit.title(t["prompt"]), "order": self.order[t["id"]]} for t in shown.values()],
                "asks": [{**a, "task_id": t["id"]} for t in shown.values() for a in t["asks"]]}
         if not events and now == self.told:
             return None

@@ -40,18 +40,23 @@ class Budget:
     def __init__(self, led):
         self.led = led
 
-    def _sum(self, db, mode, col, value) -> tuple[int, int]:
+    @staticmethod
+    def root(task) -> str:
+        """나눠 맡은 일의 비용은 목표의 것이다. 나눈 만큼 상한이 늘어나면 안 된다."""
+        return task["goal_id"] or task["id"]
+
+    def _sum(self, db, mode, where, value) -> tuple[int, int]:
         """(쓴 금액 + 비용 미확인분의 예약, 진행 중인 호출의 예약)"""
         r = db.execute(
             "SELECT COALESCE(SUM(CASE state WHEN 'settled' THEN cost WHEN 'unknown' THEN reserved ELSE 0 END),0) AS spent, "
-            f"COALESCE(SUM(CASE state WHEN 'reserved' THEN reserved ELSE 0 END),0) AS flying FROM calls WHERE mode=? AND {col}=? "
+            f"COALESCE(SUM(CASE state WHEN 'reserved' THEN reserved ELSE 0 END),0) AS flying FROM calls WHERE mode=? AND {where} "
             f"AND COALESCE(worker,'') NOT IN ({','.join('?' * len(PLAN))})", (mode, value, *PLAN)).fetchone()
         return int(r["spent"]), int(r["flying"])
 
     def _scopes(self, task, opts):
-        yield "작업", "task_id", task["id"], micro(opts["budget_usd"])
+        yield "작업", "task_id IN (SELECT id FROM tasks WHERE COALESCE(goal_id,id)=?)", self.root(task), micro(opts["budget_usd"])
         if opts["project_budget_usd"]:
-            yield "프로젝트", "target", task["target"], micro(opts["project_budget_usd"])
+            yield "프로젝트", "target=?", task["target"], micro(opts["project_budget_usd"])
 
     def reserve(self, task, step, round_, attempt, mode, opts, worker=None) -> tuple[str, float | None]:
         """한 트랜잭션에서 남은 금액을 보고 예약한다. 병렬 분기가 같은 돈을 두 번 쓰지 못한다. (호출 ID, 예약액 USD 또는 구독이면 None)"""
@@ -64,7 +69,7 @@ class Budget:
             if worker.billing == "plan":
                 record(db, 0)
                 return call_id, None
-            if held := self.unknown(task["id"]):
+            if held := self.unknown(self.root(task)):
                 raise Held(f"호출 {held[0]['id']}({held[0]['step']})의 비용을 확인하지 못했습니다. 예약 {usd(held[0]['reserved']):.2f} USD를 유지합니다")
             left = []
             for name, col, value, limit in self._scopes(task, opts):
@@ -113,7 +118,9 @@ class Budget:
         db.execute("UPDATE calls SET state='unknown', total=NULL, cost=NULL, reserved=? WHERE id=?", (reserved, call_id))
 
     def unknown(self, task_id):
-        return self.led.all("SELECT * FROM calls WHERE task_id=? AND state='unknown' AND mode<>'mock' ORDER BY started_at", task_id)
+        """이 작업과, 목표라면 나눠 맡은 일까지에서 비용을 모르는 호출."""
+        return self.led.all("SELECT * FROM calls WHERE task_id IN (SELECT id FROM tasks WHERE id=? OR goal_id=?) AND state='unknown' "
+                            "AND mode<>'mock' ORDER BY started_at", task_id, task_id)
 
     def alerts(self, db, task, mode, opts):
         """경보점을 처음 넘은 범위. 같은 작업에서 같은 범위는 한 번만 알린다."""
@@ -126,7 +133,7 @@ class Budget:
         if worker_of(task).billing == "plan":
             return {"mode": mode, "scopes": [], "unknown": []}
         out = {"mode": mode, "scopes": [], "unknown": [{"id": c["id"], "step": c["step"], "reserved_usd": usd(c["reserved"])}
-                                                      for c in self.unknown(task["id"])]}
+                                                      for c in self.unknown(self.root(task))]}
         for name, col, value, limit in self._scopes(task, opts):
             spent, flying = self._sum(self.led.db, mode, col, value)
             out["scopes"].append({"scope": name, "limit_usd": usd(limit), "spent_usd": usd(spent), "reserved_usd": usd(flying),

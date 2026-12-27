@@ -41,14 +41,16 @@ def _describe(findings) -> str:
                      + (f"\n  재현 시험 결과:\n{f['probe']['output']}" if f.get("probe") else "") for f in findings)
 
 
-def decide(test: dict, pol: dict | None, reviews: dict | None, findings: list, opts: dict, used: int, stuck: bool) -> dict:
-    """findings는 merge() 결과이며, 충돌을 풀려고 돌린 재현 시험이 있으면 각 항목의 probe에 들어 있다."""
+def decide(test: dict, pol: dict | None, reviews: dict | None, findings: list, opts: dict, used: int, stuck: bool, gaps: list | None = None) -> dict:
+    """findings는 merge() 결과이며, 충돌을 풀려고 돌린 재현 시험이 있으면 각 항목의 probe에 들어 있다.
+
+    gaps가 목록이면 나눠 맡은 일이다: 바꾸기로 하고 바꾸지 않은 곳. 검토는 합친 결과에서 한 번에 한다."""
     def out(route, kind, why, **kw):
         return {"route": route, "kind": kind, "why": why, "evidence": "", "unresolved": [], **kw}
 
     def rework(kind, why, evidence, otherwise):
         """재작업할 수 있으면 하고, 조건이 안 되면 그 종류에 맞는 길로 간다."""
-        if kind not in opts["rework_on"]:
+        if ("test" if kind == "part" else kind) not in opts["rework_on"]:
             return otherwise(f"{why}. 정책이 이 경우의 자동 재작업을 끄고 있습니다", "rework_off")
         if stuck:
             return otherwise(f"{why}. 재작업했지만 결과물이 바뀌지 않았습니다", "no_progress")
@@ -56,7 +58,7 @@ def decide(test: dict, pol: dict | None, reviews: dict | None, findings: list, o
             return otherwise(f"{why}. 재작업 한도 {opts['max_rework']}회를 모두 썼습니다", "rework_limit")
         return out("rework", kind, why, evidence=evidence[-EVIDENCE:])
 
-    if not test["passed"]:
+    if test["passed"] is False or gaps is None and not test["passed"]:
         return rework("test", "독립 시험이 실패했습니다", test["output"], 
                       lambda why, code: out("fail", "test", why, code=code, evidence=test["output"][-600:]))
     if pol is None:
@@ -68,6 +70,12 @@ def decide(test: dict, pol: dict | None, reviews: dict | None, findings: list, o
         if not all(v.get("repair") for v in pol["violations"]):  # 권한 문제는 코드를 고쳐서 풀리지 않는다
             return out("hold", "policy", why + "\n" + listing)
         return rework("policy", why, listing, lambda why, code: out("hold", "policy", why + "\n" + listing))
+    if gaps:  # 했다는 말이 아니라 실제로 바뀐 파일을 본다. 아무것도 안 하고 끝났다고 한 일도 여기서 걸린다
+        why = f"맡은 곳을 바꾸지 않았습니다: {', '.join(gaps)}"
+        return rework("part", why, why + "\n끝났다고 답하지 말고 맡은 파일을 실제로 바꿔라. 사람이 거부했다면 그 사유를 따라 다른 내용으로 요청하라.",
+                      lambda text, code: out("fail", "part", text, code=code))
+    if gaps is not None:
+        return out("approve", "part", "맡은 곳을 바꿨고 시험과 정책 검사를 통과했습니다" if test["passed"] else "맡은 곳을 바꿨고 정책 검사를 통과했습니다. 혼자서는 시험으로 가릴 수 없어 합친 뒤에 확인합니다")
     open_ = [f"{role}: {r['verdict']}" for role, r in (reviews or {}).items() if r["verdict"] != "pass"]
 
     def ask(why, code=None):  # 사람에게 올리는 결과물에는 두 검토가 모두 있어야 한다
