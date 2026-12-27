@@ -82,7 +82,7 @@ const REASON = {
   probe_name_taken: "재현 시험에 쓸 파일 이름이 저장소에 이미 있습니다", approval_void: "최종 승인 요청이 무효가 되었습니다", approval_mismatch: "승인한 결과물과 확정할 내용이 달라 멈췄습니다",
   approval_without_test: "이 결과물에 대한 통과한 시험이 없어 승인 요청을 만들지 않았습니다", approval_without_policy: "이 결과물에 대한 정책 검사가 없어 승인 요청을 만들지 않았습니다",
   plan_rejected: "나눈 계획을 쓸 수 없어 끝냈습니다. 요청을 더 작게 나누거나 '한 줄로만'으로 새로 시작하세요", goal_incomplete: "나눠 맡은 일이 다 끝나지 않았습니다. 재개하면 남은 일을 다시 합니다",
-  record_failed: "멈춘 때의 기록을 저장하지 못했습니다. 디스크 여유를 확인하고 재개하세요", no_tests_left: "끝난 일을 확인할 시험이 없어 확정하지 않았습니다", goal_partial: "끝난 일만 모아 확정했습니다. 남은 일이 있습니다", goal_stopped: "목표 작업이 멈춰 함께 멈췄습니다", merge_conflict: "다른 일과 같은 곳을 다르게 바꿔 합칠 수 없었습니다", part_done: "맡은 일을 끝내 목표에 넘겼습니다",
+  record_failed: "멈춘 때의 기록을 저장하지 못했습니다. 디스크 여유를 확인하고 재개하세요", no_tests: "확인할 시험이 하나도 없어 확정하지 않습니다", goal_partial: "끝난 일만 모아 확정했습니다. 남은 일이 있습니다", goal_stopped: "목표 작업이 멈춰 함께 멈췄습니다", merge_conflict: "다른 일과 같은 곳을 다르게 바꿔 합칠 수 없었습니다", part_done: "맡은 일을 끝내 목표에 넘겼습니다",
   approval_without_judgement: "이 결과물에 대한 통합 판정이 없어 승인 요청을 만들지 않았습니다", approval_without_review: "이 결과물에 대한 검토가 없어 승인 요청을 만들지 않았습니다",
   internal_error: "엔진에서 예상하지 못한 오류가 났습니다. 아래 내용을 확인한 뒤 재개하세요", graph_state_invalid: "진행 기록을 읽을 수 없어 멈췄습니다",
 };

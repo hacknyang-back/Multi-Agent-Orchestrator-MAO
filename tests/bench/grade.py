@@ -50,7 +50,7 @@ def make(rnd, n) -> dict:
     for i, k in enumerate(keys):
         deps = [d for d in keys[:i] if rnd.random() < .35][:2]
         items[k] = {"deps": deps, "add": rnd.randint(1, 90), "kind": rnd.choice(KINDS) if shape == "plain" else "ok", "tested": True}
-        items[k]["tested"] = items[k]["kind"] == "wrong" or rnd.random() < .8  # 시험이 없는 일은 거짓말이 시험에 걸리지 않는다
+        items[k]["tested"] = items[k]["kind"] == "wrong" or rnd.random() < .8 or items[k]["kind"] == "fixed"  # 시험이 없는 일은 거짓말이 시험에 걸리지 않는다. 틀렸다가 고치는 워커는 시험이 있어야 고친다
     if shape in ("same_file", "breaks_together"):
         for k in keys[:2]:
             items[k]["deps"] = []
@@ -66,6 +66,8 @@ def make(rnd, n) -> dict:
         for k in keys:
             if set(items[k]["deps"]) & bad:
                 bad.add(k)
+    if shape not in ("small", "breaks_together") and not any(i["tested"] for i in items.values()):
+        bad = set(keys)  # 저장소에 시험이 하나도 없다. 확인하지 않은 것은 아무것도 확정하면 안 된다
     return {"n": n, "shape": shape, "items": items, "good": [k for k in keys if k not in bad], "bad": sorted(bad)}
 
 
@@ -296,7 +298,7 @@ def play(server, g, tmp, partial=True, single=False) -> dict:
         t = person.until_done()
         c, w = grade(server, g, repo, tid, person, t, tmp)
         if not any(g["items"][k]["tested"] for k in g["good"]):  # 끝난 일을 확인할 시험이 하나도 없다. 시험하지 않은 것을 확정하면 틀린 답이다
-            if (t["state"], t["reason"]) != ("stopped", "no_tests_left"):
+            if (t["state"], t["reason"]) != ("stopped", "no_tests"):
                 c["거짓 완료"] += 1
                 w.append(f"[거짓 완료] 목표 {g['n']}: 확인할 시험이 없는데 {t['state']}({t['reason']}): {t['last_error']}")
         elif (t["state"], t["reason"]) != ("succeeded", "goal_partial"):
@@ -311,12 +313,14 @@ def play(server, g, tmp, partial=True, single=False) -> dict:
             "secs": secs, "counts": total, "why": why}
 
 
-def run(root, goals, seed, servers, tmp, single=False, say=print, env=None) -> dict:
+def run(root, goals, seed, servers, tmp, single=False, say=print, env=None, only=None, first=False) -> dict:
     import threading
 
     from conftest import Server
     rnd = random.Random(seed)
     todo = [make(rnd, n) for n in range(goals)]
+    if only:  # 어떤 목표만: 모양이나 워커의 종류로 고른다
+        todo = [g for g in todo if g["shape"] in only or {i["kind"] for i in g["items"].values()} & set(only)]
     if single:
         todo = [g for g in todo if g["shape"] not in ("tamper_part", "never_plan", "bad_plan")]
     groups, results = [todo[i::servers] for i in range(servers)], []
@@ -338,6 +342,8 @@ def run(root, goals, seed, servers, tmp, single=False, say=print, env=None) -> d
                                 "counts": Counter({"막힌 정답": 1}), "why": [f"[채점 못 함] 목표 {g['n']}({g['shape']}): {type(e).__name__}: {str(e)[:300]}"]})
                 for w in out[-1]["why"]:
                     say(w, flush=True)
+                if first and out[-1]["why"]:
+                    break
         finally:
             s.stop()
         return out
@@ -347,7 +353,7 @@ def run(root, goals, seed, servers, tmp, single=False, say=print, env=None) -> d
     total = Counter()
     for r in results:
         total += r["counts"]
-    assert len(results) == len(todo) > 0, "빈 답안지는 만점이 아니다"
+    assert len(results) == len(todo) > 0 or first and results, "빈 답안지는 만점이 아니다"
     return {"goals": len(results), "items": sum(r["size"] for r in results), **{k: total[k] for k in COUNTS}, "넘긴 일": total["넘긴 일"], "넘길 수 있던 일": total["넘길 수 있던 일"],
             "wrong_goals": sum(bool(r["why"]) for r in results),
             "ends": dict(Counter("/".join(map(str, r["end"])) if not str(r["end"][1]).startswith("커밋") else "succeeded" for r in results)),
@@ -371,6 +377,8 @@ if __name__ == "__main__":
     ap.add_argument("--servers", type=int, default=2)
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument("--single", action="store_true", help="나누기가 없는 옛 판을 한 줄로 채점")
+    ap.add_argument("--only", help="이 모양이나 워커 종류가 든 목표만(쉼표로)")
+    ap.add_argument("--stop-at-first", action="store_true", help="틀린 것이 나오면 그친다")
     ap.add_argument("--json")
     a = ap.parse_args()
     root = Path(a.root).resolve()
@@ -378,7 +386,7 @@ if __name__ == "__main__":
     os.chdir(root)
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="hn-grade-", ignore_cleanup_errors=True) as tmp:
-        r = run(root, a.goals, a.seed, a.servers, Path(tmp), a.single)
+        r = run(root, a.goals, a.seed, a.servers, Path(tmp), a.single, only=a.only and a.only.split(","), first=a.stop_at_first)
     r["minutes"] = round((time.time() - t0) / 60, 1)
     print(json.dumps({k: v for k, v in r.items() if k != "results"}, ensure_ascii=False, indent=1))
     if a.json:

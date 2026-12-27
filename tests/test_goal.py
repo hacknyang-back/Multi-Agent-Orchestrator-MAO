@@ -122,7 +122,7 @@ def test_finished_parts_without_any_test_are_not_committed(server):
     assert approve_all(server, gid)["reason"] == "goal_incomplete"
     server.post(f"/tasks/{gid}/resume", partial=True)
     t = approve_all(server, gid)
-    assert (t["state"], t["reason"]) == ("stopped", "no_tests_left") and git(server.repo, "branch", "--list", "hn/*") == ""
+    assert (t["state"], t["reason"]) == ("stopped", "no_tests") and git(server.repo, "branch", "--list", "hn/*") == ""
 
 
 @script
