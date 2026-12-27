@@ -43,7 +43,8 @@ def free_port():
 
 
 class Server:
-    def __init__(self, tmp: Path, scenario="demo", **env):
+    def __init__(self, tmp: Path, scenario="demo", root=ROOT, **env):
+        self.root = root  # 어느 판의 코드로 띄울까(옛 판의 자료를 여는 시험)
         self.repo = demo_target.create(tmp / "target")
         self.data = tmp / "d"
         (tmp / "targets.toml").write_text(
@@ -62,7 +63,7 @@ class Server:
         self.start()
 
     def start(self, **env):
-        self.proc = subprocess.Popen([sys.executable, "-m", "hacknyang.api"], cwd=ROOT, env={**self.env, **env})
+        self.proc = subprocess.Popen([sys.executable, "-m", "hacknyang.api"], cwd=self.root, env={**self.env, **env})
         for _ in range(400):  # 여러 조각이 함께 돌면 시작이 느릴 수 있다
             try:  # httpx로 두드리면 매번 TLS 인증서 목록을 새로 읽느라 서버보다 CPU를 더 쓴다
                 socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
@@ -157,7 +158,7 @@ def pg():
 
 def db_tool(server, *args, **env):
     """서버를 멈춘 상태에서 DB 전환 도구를 실행한다."""
-    return subprocess.run([sys.executable, "-m", "hacknyang.db", *args], cwd=ROOT, env={**server.env, **env},
+    return subprocess.run([sys.executable, "-m", "hacknyang.db", *args], cwd=server.root, env={**server.env, **env},
                           capture_output=True, text=True, timeout=60)
 
 

@@ -470,6 +470,19 @@ class Manager:
         await self._halt(task_id)
         self._cleanup(task_id)
 
+    def clean(self, task_id):
+        """실패한 작업이 살펴볼 수 있게 남겨 둔 작업 폴더를 지운다. 기록과 저장소의 커밋은 그대로다."""
+        task = self.led.task(task_id)
+        if task is None:
+            raise KeyError(task_id)
+        self._whole(task)
+        if task["state"] not in TERMINAL:
+            raise Conflict("끝나지 않은 작업의 폴더는 지울 수 없습니다. 먼저 취소하세요")
+        self._cleanup(task_id)
+        if self.worktree(task_id).exists():
+            raise Conflict(f"폴더를 지우지 못했습니다: {self.worktree(task_id)}")
+        self.led.event(task_id, "engine", "cleaned", {})
+
     def decide(self, request_id, approve: bool, reason: str = "", rework: bool = False) -> dict:
         ap = self.led.one("SELECT * FROM approvals WHERE id=?", request_id)
         if ap is None:
@@ -854,7 +867,9 @@ class Manager:
             prev = self.led.one("SELECT session_id, round FROM step_runs WHERE task_id=? AND step=? AND worker=? AND session_id IS NOT NULL "
                                 "ORDER BY round DESC LIMIT 1", task_id, step, w.key)
             sid, row = prev and prev["session_id"], self._step_row(task_id, step, round_)
-            if row and row["session_id"] and row["worker"] == w.key:  # 이 회차가 실행 도중 끊겼다
+            if self._unspoken(task_id, step, sid, w):
+                sid = None
+            elif row and row["session_id"] and row["worker"] == w.key:  # 이 회차가 실행 도중 끊겼다
                 return self._continuation(task, step, round_), sid
             begun = row and (row["session_id"] or self._decided(task_id, step, round_))
             # 이 세션이 보지 못한 회차의 거부를 알려 준다. 같은 파일을 나중에 승인했으면 거부는 지난 일이다
@@ -886,6 +901,8 @@ class Manager:
         shutil.rmtree(copy, ignore_errors=True)
         gitops.export_tree(self.cfg.target(task["target"])["repo"], tree, copy)
         session_id = row["session_id"] if same else None
+        if session_id and self._unspoken(task_id, step, session_id, WORKERS[row["worker"]]):
+            session_id = None
         prompt = self._review_prompt(task, step, round_, tree)
         try:
             text, session_id = await self._call_agent(
@@ -934,6 +951,22 @@ class Manager:
                     return await self._call_worker(task, w, step, round_, *ask(w), work, tree)
                 except LimitHit:
                     continue
+
+    def _unspoken(self, task_id, step, session_id, w: Worker) -> bool:
+        """시작했다는 말만 남기고 죽은 Claude 세션인가. CLI가 대화를 파일에 쓰기 전에 죽었을 수 있어 이어 쓰면 '대화 없음'으로 멈춘다.
+
+        원장에 이 세션이 한 일이 하나도 없으므로 새 세션으로 처음부터 물어도 잃는 것이 없다. 한마디라도 있으면 새 세션으로 덮지 않는다.
+        """
+        if w.runner != "claude" or not session_id:
+            return False
+        mine = False
+        for e in self.led.all("SELECT kind, data FROM events WHERE task_id=? AND step=? AND source='agent' ORDER BY seq", task_id, step):
+            if e["kind"] == "started":
+                mine = json.loads(e["data"]).get("session_id") == session_id
+            elif mine and e["kind"] != "failed":  # 실패했다는 말은 러너의 것이지 대화가 아니다
+                return False
+        self.led.event(task_id, "engine", "session_restarted", {"session_id": session_id, "note": "묻자마자 죽어 남은 대화가 없음. 새 세션으로 처음부터 묻는다"}, step)
+        return True
 
     def _tool_uses(self, task_id, step, session_id) -> list[str]:
         """원장이 아는, 이 세션에서 한 도구 호출. 러너가 실제 세션 기록과 대조한다."""

@@ -4,6 +4,7 @@ CLI는 토큰 헤더, 브라우저는 짧은 세션 쿠키 + 출처 확인(webau
 저장소 경로·호스트 명령·마운트·모델 옵션은 요청으로 받지 않는다(대상은 서버 설정의 이름으로만 지정).
 """
 import asyncio
+import hashlib
 import json
 import mimetypes
 import secrets
@@ -20,7 +21,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from . import audit, workflow
+from . import audit, upgrade, workflow
 from .config import BadTargets, Config
 from .feed import Feed, order
 from .gitops import GitError
@@ -134,6 +135,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def lifespan(app):
         # 데이터 디렉터리당 서버는 하나. 두 번째 서버가 시작 대조에서 첫 서버의 실행을 정리하는 일을 막는다.
         lock = cfg.lock()  # noqa: F841 — 서버가 끝날 때까지 쥐고 있는다
+        if info := upgrade.prepare(cfg):  # 원장의 모양을 바꾸기 전에 사본을 남긴다. 만들지 못하면 켜지 않는다
+            print(f"원장을 v{info['from']}에서 v{info['to']}로 바꿉니다. 옛 판은 바뀐 원장을 열 수 없습니다. 바꾸기 전의 사본: {cfg.data / info['backup']}", file=sys.stderr, flush=True)
         async with open_stores(cfg, [token]) as (led, saver):
             mgr = Manager(cfg, led)
             mgr.graph = workflow.build(mgr, saver)
@@ -164,8 +167,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         if "transfer-encoding" in request.headers or not size.isdecimal() or len(size) > 7 or int(size) > MAX_BODY:
             return JSONResponse({"detail": {"code": "too_large", "message": "요청이 너무 큽니다"}}, 413)
         r = await call_next(request)
+        r.headers.setdefault("Cache-Control", "no-store")
         r.headers.update({
-            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
                                        "connect-src 'self'; font-src 'self'; base-uri 'none'; "
                                        "form-action 'none'; frame-ancestors 'none'"})
@@ -184,6 +188,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(403, {"code": "bad_origin", "message": "다른 출처의 요청입니다"})
 
     # ── 브라우저 화면과 연결 절차 ──
+    tags = {}  # 파일마다 내용의 지문. 서버가 켜진 동안 파일은 바뀌지 않는다
+
     @app.get("/")
     async def index(request: Request):
         if request.headers["host"] != web.origin.removeprefix("http://"):
@@ -192,10 +198,17 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return FileResponse(WEB / "index.html")
 
     @app.get("/{name}.{ext}")
-    async def asset(name: str, ext: str):
+    async def asset(name: str, ext: str, request: Request):
+        """저장해 두되 쓸 때마다 바뀌었는지 묻게 한다. 그대로면 본문 없이 304로 답한다. 공개된 파일뿐이라 저장해도 새는 것이 없다."""
         if f"{name}.{ext}" not in ASSETS:
             raise HTTPException(404, {"code": "not_found", "message": "없는 파일입니다"})
-        return FileResponse(WEB / ASSETS[f"{name}.{ext}"])
+        path = WEB / ASSETS[f"{name}.{ext}"]
+        if path not in tags:
+            tags[path] = f'"{hashlib.sha256(path.read_bytes()).hexdigest()[:32]}"'
+        keep = {"Cache-Control": "no-cache", "ETag": tags[path]}
+        if tags[path] in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=keep)
+        return FileResponse(path, headers=keep)
 
     @app.get("/identity")
     async def identity(nonce: str = Query(min_length=32, max_length=64)):
@@ -297,6 +310,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def board():
         return audit.board(app.state.led)
 
+    @app.get("/notice", dependencies=[Depends(auth)])
+    async def notice():
+        """새 판으로 바꾸며 한 번 알릴 것. 없으면 null."""
+        return upgrade.notice(cfg)
+
+    @app.post("/notice/seen", status_code=204, dependencies=[Depends(auth)])
+    async def notice_seen():
+        upgrade.seen(cfg)
+
     # ── 정책: 조회와 예상 판정은 누구나(인증 후), 적용과 복귀는 서버 컴퓨터의 CLI에서만. 내용은 요청으로 받지 않는다 ──
     @app.get("/policy", dependencies=[Depends(auth)])
     async def policy():
@@ -388,6 +410,11 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/tasks/{task_id}/cancel", dependencies=[Depends(auth)])
     async def cancel(task_id: str):
         await acall(app.state.mgr.cancel, task_id)
+        return view(app.state.led, task_id)
+
+    @app.post("/tasks/{task_id}/clean", dependencies=[Depends(auth)])
+    async def clean(task_id: str):
+        call(app.state.mgr.clean, task_id)
         return view(app.state.led, task_id)
 
     @app.post("/approvals/{request_id}/approve", dependencies=[Depends(auth)])

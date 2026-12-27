@@ -265,6 +265,11 @@ def show_task(t):
         print(f"외부 변경   : {s['key']} {s['status']} {line(s['result'] or '')}")
 
 
+def show_notice(n):
+    print(f"새 판으로 바뀌면서 원장의 모양이 바뀌었습니다(v{n['from']} → v{n['to']}). 옛 판으로는 이 자료를 열 수 없습니다.\n"
+          f"바꾸기 전의 사본: {n['backup']}\n이 알림은 한 번만 보입니다.\n")
+
+
 def show_board(b):
     """웹 첫 화면과 같은 자료(/board)를 같은 순서로 보여 준다."""
     todo = [(t, a) for t in b["open"] for a in t["asks"]]
@@ -401,7 +406,7 @@ def main(argv=None):
     sub.add_parser("workers", help="쓸 수 있는 워커와 구독 한도")
     for name, help_ in [("login", "구독 로그인"), ("logout", "저장한 구독 로그인 지우기")]:
         sub.add_parser(name, help=help_).add_argument("worker", choices=("claude", "codex"))
-    for name, help_ in [("status", "상태"), ("pause", "일시 중단"), ("cancel", "취소(재개 불가)")]:
+    for name, help_ in [("status", "상태"), ("pause", "일시 중단"), ("cancel", "취소(재개 불가)"), ("clean", "실패한 작업이 남긴 작업 폴더 지우기(기록은 그대로)")]:
         sub.add_parser(name, help=help_).add_argument("task_id")
     p = sub.add_parser("approvals", help="승인 요청 목록")
     p.add_argument("task_id")
@@ -491,13 +496,16 @@ def main(argv=None):
                 r = c.get("/workers")
             elif a.cmd == "board":
                 r = c.get("/board")
+                if n := c.get("/notice").json():
+                    show_notice(n)
+                    c.post("/notice/seen")
             elif a.cmd == "status":
                 r = c.get(f"/tasks/{a.task_id}")
             elif a.cmd == "approvals":
                 r = c.get(f"/tasks/{a.task_id}/approvals", params={"all": a.all})
             elif a.cmd == "resume":
                 r = c.post(f"/tasks/{a.task_id}/resume", json={"live": a.live, "worker": a.worker, "partial": a.partial})
-            elif a.cmd in ("pause", "cancel"):
+            elif a.cmd in ("pause", "cancel", "clean"):
                 r = c.post(f"/tasks/{a.task_id}/{a.cmd}")
             elif a.cmd == "approve":
                 r = c.post(f"/approvals/{a.request_id}/approve")
