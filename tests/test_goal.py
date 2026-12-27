@@ -114,6 +114,17 @@ def test_a_failed_part_stops_only_what_waits_for_it(server):
 
 
 @script
+def test_finished_parts_without_any_test_are_not_committed(server):
+    """남은 시험이 모두 빠진 일의 것이면 끝난 일을 확인할 길이 없다. 시험 도구의 오류라고 하지 않고 까닭을 말하며, 확정하지 않는다."""
+    play(server, [{**item("a"), "check": ["tests/test_slugify.py", "tests/test_spaces.py"]}, item("c")], {"a": [[["crash", "모의 죽음"]]]})
+    gid = server.new_task()
+    assert approve_all(server, gid)["reason"] == "goal_incomplete"
+    server.post(f"/tasks/{gid}/resume", partial=True)
+    t = approve_all(server, gid)
+    assert (t["state"], t["reason"]) == ("stopped", "no_tests_left") and git(server.repo, "branch", "--list", "hn/*") == ""
+
+
+@script
 def test_a_person_can_try_the_failed_part_again(server):
     play(server, [item("a"), item("b", "a"), item("c")], {"a": [[["raw_ask", "docs/zzz.md"], say()], [write("docs/a.md"), say()]]})  # 처음엔 빈 결과를 내고 다 했다고 한다
     gid = server.new_task()

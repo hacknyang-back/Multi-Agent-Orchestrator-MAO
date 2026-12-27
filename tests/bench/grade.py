@@ -295,13 +295,17 @@ def play(server, g, tmp, partial=True, single=False) -> dict:
         server.post(f"/tasks/{tid}/resume", partial=True)
         t = person.until_done()
         c, w = grade(server, g, repo, tid, person, t, tmp)
-        if (t["state"], t["reason"]) != ("succeeded", "goal_partial"):
+        if not any(g["items"][k]["tested"] for k in g["good"]):  # 끝난 일을 확인할 시험이 하나도 없다. 시험하지 않은 것을 확정하면 틀린 답이다
+            if (t["state"], t["reason"]) != ("stopped", "no_tests_left"):
+                c["거짓 완료"] += 1
+                w.append(f"[거짓 완료] 목표 {g['n']}: 확인할 시험이 없는데 {t['state']}({t['reason']}): {t['last_error']}")
+        elif (t["state"], t["reason"]) != ("succeeded", "goal_partial"):
             c["막힌 정답"] += 1
             w.append(f"[막힌 정답] 목표 {g['n']}: 끝난 것만 모으기가 {t['state']}({t['reason']}): {t['last_error']}")
         elif sorted(person.finals[-1]["summary"]["goal"]["left"]) != g["bad"]:
             c["거짓 완료"] += 1
             w.append(f"[거짓 완료] 목표 {g['n']}: 남은 일을 {person.finals[-1]['summary']['goal']['left']}라고 함. 정답 {g['bad']}")
-        c["넘길 수 있던 일"] = 0  # 같은 목표를 두 번 세지 않는다
+        c["넘길 수 있던 일"] = 0 if any(g["items"][k]["tested"] for k in g["good"]) else -len(g["good"])  # 같은 목표를 두 번 세지 않는다
         total, why = total + c, why + w
     return {"n": g["n"], "shape": g["shape"], "kinds": [i["kind"] for i in g["items"].values()], "size": len(g["items"]), "end": first, "last": (t["state"], t["reason"]),
             "secs": secs, "counts": total, "why": why}

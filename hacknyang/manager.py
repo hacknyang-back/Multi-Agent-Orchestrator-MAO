@@ -1308,6 +1308,8 @@ class Manager:
             cmd = [*cmd, *(f"--ignore={p}" for p in skipped)]
         code, output = await self._sandboxed(task, tree, cmd, "test")
         # pytest: 0 통과, 1 시험 실패, 2 수집 오류(대상 코드의 import 실패 포함). 그 밖은 도구·권한 문제이므로 재작업하지 않는다.
+        if code == 5 and skipped:  # 시험을 통과한 것만 확정한다. 빠진 일의 시험을 빼고 나니 아무것도 남지 않았다
+            raise Stop("no_tests_left", "끝난 일을 확인할 시험이 하나도 없습니다. 시험하지 않은 결과는 확정하지 않습니다. 재개해 남은 일을 다시 하거나, 끝난 일의 시험을 저장소에 더한 뒤 새로 시작하세요")
         if code not in (0, 1, 2):
             raise Stop("test_infra_error", f"시험 러너 종료 코드 {code}: {output[-400:]}")
         if task["goal_id"] and cmd is target["test_cmd"] and code and await self._fails_without(task):
