@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from hacknyang import compare
-from hacknyang.budget import DEFAULTS, Budget, Exhausted, Held
+from hacknyang.budget import DEFAULTS, Budget, Busy, Exhausted, Held
 from hacknyang.config import ROOT
 from hacknyang.gitops import git
 from hacknyang.ledger import Ledger, now, tally
@@ -76,11 +76,19 @@ def settle(book, call, total, session="s", seq=1):
 def test_reservations_do_not_overlap(book):
     (a, x), (b, y), (c, z) = (reserve(book) for _ in range(3))
     assert (x, y, z) == (0.4, 0.4, 0.2), "남은 금액까지만 예약한다"
-    with pytest.raises(Exhausted):
+    with pytest.raises(Busy):  # 다 쓴 것이 아니라 잡아 둔 것이다
         reserve(book)
     assert settle(book, a, 0.05) == 0.05
     assert reserve(book)[1] == 0.35, "정산하면 남은 예약이 풀린다"
     assert reserve(book, mode="mock")[1] == 0.4, "모의 값은 실제 예산을 쓰지 않는다"
+
+
+def test_spent_money_is_not_waited_for(book):
+    a, b = reserve(book)[0], reserve(book)[0]
+    settle(book, a, 1.0)
+    with pytest.raises(Exhausted) as e:
+        reserve(book)
+    assert not isinstance(e.value, Busy), "기다려도 풀리지 않는 것을 기다리면 영영 멈춘다"
 
 
 def test_concurrent_reservations_from_two_connections(book, tmp_path):

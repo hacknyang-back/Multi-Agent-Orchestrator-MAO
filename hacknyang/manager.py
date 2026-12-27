@@ -18,7 +18,7 @@ from langgraph.types import Command
 
 from . import audit, gitops, judge, sandbox, split
 from .adapters import RunnerAdapter, tail
-from .budget import Budget, Exhausted, Held, micro, reported, usd
+from .budget import Budget, Busy, Exhausted, Held, micro, reported, usd
 from .chatgpt import Login
 from .conductor import Conductor
 from .config import BadTargets
@@ -1024,7 +1024,7 @@ class Manager:
         except NotReady as e:
             raise Stop("login_required" if w.billing == "plan" else "worker_not_ready", str(e))
         for retry in range(self.cfg.spawn_retries + 1):
-            call_id, spec["budget_usd"] = self._reserve(task, w, step, round_, eff)
+            call_id, spec["budget_usd"] = await self._reserve(task, w, step, round_)
             if retry == 0:
                 self._step_begin(task_id, step, round_, tree, w.key, resume_session=session_id, live=w.billing != "none")
             result, failure, session_id, trouble = await self._run_worker(task, w, target, spec, session_id, work, call_id)
@@ -1047,13 +1047,23 @@ class Manager:
             kind = failure.get("kind") or "agent_failed"  # 세션 유실은 어느 역할이든 새 세션으로 덮지 않고 멈춘다
             raise (Stop if kind == "session_missing" else AgentFailed)(kind, str(failure.get("error", ""))[:500])
 
-    def _reserve(self, task, w, step, round_, eff) -> tuple[str, float | None]:
-        try:
-            return self.budget.reserve(task, step, round_, self.led.attempt(task["id"]), self._mode_of(w), eff.budget, w)
-        except Held as e:
-            raise Stop("cost_unknown", str(e))
-        except Exhausted as e:
-            raise Stop("budget_exhausted", f"{e}. 정책의 예산을 바꾸거나 작업을 취소하세요")
+    async def _reserve(self, task, w, step, round_) -> tuple[str, float | None]:
+        """함께 도는 일이 예약을 다 잡고 있으면 그 호출이 끝날 때까지 기다린다. 상한은 그대로이고, 정말 다 썼을 때만 멈춘다.
+
+        끝을 적지 못한 호출의 예약은 mend()가 닫으므로 영영 기다리지 않는다."""
+        told = False
+        while True:
+            try:
+                return self.budget.reserve(task, step, round_, self.led.attempt(task["id"]), self._mode_of(w), self._guard(task["id"]).budget, w)
+            except Held as e:
+                raise Stop("cost_unknown", str(e))
+            except Busy as e:
+                if not told:
+                    self.led.event(task["id"], "engine", "budget_wait", {"round": round_, "note": str(e)}, step)
+                told = True
+                await asyncio.sleep(.3)
+            except Exhausted as e:
+                raise Stop("budget_exhausted", f"{e}. 정책의 예산을 바꾸거나 작업을 취소하세요")
 
     def _alert(self, db, task, eff):
         """경보점을 넘으면 작업마다, 범위마다 한 번 알린다."""

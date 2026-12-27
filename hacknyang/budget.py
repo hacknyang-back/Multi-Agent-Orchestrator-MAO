@@ -23,6 +23,10 @@ class Exhausted(Exception):
     """작업 또는 프로젝트 예산을 다 썼다."""
 
 
+class Busy(Exhausted):
+    """쓸 돈은 남았지만 지금 도는 다른 호출이 모두 예약해 두었다. 그 호출이 끝나 정산되면 풀린다."""
+
+
 def micro(usd) -> int:
     return round(usd * 1_000_000)
 
@@ -75,7 +79,7 @@ class Budget:
             for name, col, value, limit in self._scopes(task, opts):
                 spent, flying = self._sum(db, mode, col, value)
                 if limit - spent - flying < SMALLEST:
-                    raise Exhausted(f"{name} 예산 {usd(limit):.2f} USD 가운데 {usd(spent):.4f} USD를 썼고 {usd(flying):.4f} USD가 예약되어 있습니다")
+                    raise (Busy if limit - spent >= SMALLEST else Exhausted)(f"{name} 예산 {usd(limit):.2f} USD 가운데 {usd(spent):.4f} USD를 썼고 {usd(flying):.4f} USD가 예약되어 있습니다")
                 left.append(limit - spent - flying)
             amount = min(micro(opts["call_usd"]), *left)
             record(db, amount)

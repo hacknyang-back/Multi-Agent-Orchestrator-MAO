@@ -520,7 +520,7 @@ const KIND = {
   final_approval_requested: "최종 승인", side_effect: "Git 기록", session_gap: "기록 누락", result_changed: "결과 변경", recovery: "복구",
   judge_result: "통합 판정", plan: "수정 계획", step_reused: "결과 재사용", reconciled: "이어가기 대조", late_result: "늦은 결과",
   remote_planned: "원격 계획", remote_state: "원격 상태", remote_update: "원격 진행", remote_lost: "응답 유실", remote_unreachable: "원격 연결 끊김",
-  usage_limit: "한도 도달", usage_limit_cleared: "한도 풀림", worker_switched: "워커 전환", budget_alert: "예산 경보", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
+  usage_limit: "한도 도달", usage_limit_cleared: "한도 풀림", worker_switched: "워커 전환", budget_alert: "예산 경보", budget_wait: "예산 차례 기다림", cost_settled: "비용 확인", evidence_written: "증거 목록", evidence_failed: "증거 실패",
   plan_ready: "나눈 계획", plan_rejected: "계획 거절", part_started: "일 맡김", merged: "합치기", merge_conflict: "합치다 부딪힘", session_restarted: "새 세션으로 다시", cleaned: "폴더 정리",
   retry: "다시 시도", approval_reused: "앞선 답 재사용", cleanup_failed: "정리 실패",
 };

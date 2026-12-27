@@ -13,6 +13,7 @@ import pytest
 from conftest import git
 from test_audit import engine  # noqa: F401
 from test_office import cat, office, shot
+from test_policy import edit
 from test_web import OVERFLOW, chromium, link, needs_browser  # noqa: F401 — chromium은 픽스처
 
 pytestmark = pytest.mark.server(scenario="split")
@@ -307,6 +308,19 @@ def test_three_parts_that_clash_are_redone_one_by_one(server):
     t = approve_all(server, gid)
     assert t["state"] == "succeeded", (t["reason"], t["last_error"])
     assert sorted(git(server.repo, "show", f"hn/{gid}:{both}").split()) == ["a", "b", "c"]
+
+
+@script
+def test_a_part_waits_for_the_budget_its_neighbour_holds(server):
+    """상한 0.41 USD에 호출 하나가 0.4까지 잡는다. 옆 일이 다 쓴 것이 아니라 잡아 두기만 했으니 멈추지 않고 차례를 기다린다. 상한은 넘지 않는다."""
+    edit(server, "budget_usd = 1.0 ", "budget_usd = 0.41 ")
+    server.post("/policy/apply")
+    play(server, [item(k) for k in "ab"], {k: [[["sleep", "4"], write(f"docs/{k}.md"), say()]] for k in "ab"})
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded" and files(server, gid) >= {"docs/a.md", "docs/b.md"}, (t["last_error"], parts(server, gid))
+    waited = [e for i in t["goal"]["items"] for e in server.events(i["task"]) if e["kind"] == "budget_wait"]
+    assert len(waited) == 1 and "예약" in waited[0]["data"]["note"], waited
 
 
 @script

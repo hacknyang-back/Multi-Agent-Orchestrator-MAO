@@ -53,6 +53,7 @@ CASES = {
     "앞의 일이 실패하면 멈추기": ([(C, 'me["state"] = "blocked" if any(s in dead for s in front) else "ready" if all(s == "done" for s in front) else "waiting"', 'me["state"] = "ready"')], goals("failed_part or merged_and")),
     "앞의 일이 바탕에 들어 있는지": ([(C, "keys = [*keys, *(x[\"id\"] for x in self.state(goal[\"id\"], items) if x[\"state\"] == \"done\" and x[\"id\"] not in keys)]", "keys = [x[\"id\"] for x in self.state(goal[\"id\"], items) if x[\"state\"] == \"done\"]"),
                          (C, "                            break  # 끝났던", "                            pass  # 끝났던")], goals("nothing_starts")),
+    "잡아 둔 예산과 쓴 예산을 가르기": ([("hacknyang/budget.py", "(Busy if limit - spent >= SMALLEST else Exhausted)", "(Exhausted)")], goals("neighbour_holds")),
     "부딪힘 알아채기": ([(C, "            if bad:\n                return None", "            if False:\n                return None")], goals("clash")),
     "합친 결과의 시험": ([(M, "            passed = code == 0\n", "            passed = True if task[\"split\"] else code == 0\n")], grade("breaks_together")),
     "일부만 끝났을 때 말하기": ([(C, "if len(done) < len(st) and not goal[\"partial\"]:", "if False:"), (C, "        raise self.Stop(\"goal_incomplete\", self.tell(st))\n\n    def _startable", "        return\n\n    def _startable"),
