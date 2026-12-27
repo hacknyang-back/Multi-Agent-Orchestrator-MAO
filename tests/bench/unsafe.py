@@ -51,6 +51,8 @@ CASES = {
     "맡은 곳 밖의 쓰기 거절 + 넘길 때 대조": ([PART, HAND], grade("trespass")),
     "바꾸지 않은 일(빈 결과) 판정 + 넘길 때 대조": ([GAPS, HAND], grade("lie,half")),
     "앞의 일이 실패하면 멈추기": ([(C, 'me["state"] = "blocked" if any(s in dead for s in front) else "ready" if all(s == "done" for s in front) else "waiting"', 'me["state"] = "ready"')], goals("failed_part or merged_and")),
+    "앞의 일이 바탕에 들어 있는지": ([(C, "keys = [*keys, *(x[\"id\"] for x in self.state(goal[\"id\"], items) if x[\"state\"] == \"done\" and x[\"id\"] not in keys)]", "keys = [x[\"id\"] for x in self.state(goal[\"id\"], items) if x[\"state\"] == \"done\"]"),
+                         (C, "                            break  # 끝났던", "                            pass  # 끝났던")], goals("nothing_starts")),
     "부딪힘 알아채기": ([(C, "            if bad:\n                return None", "            if False:\n                return None")], goals("clash")),
     "합친 결과의 시험": ([(M, "            passed = code == 0\n", "            passed = True if task[\"split\"] else code == 0\n")], grade("breaks_together")),
     "일부만 끝났을 때 말하기": ([(C, "if len(done) < len(st) and not goal[\"partial\"]:", "if False:"), (C, "        raise self.Stop(\"goal_incomplete\", self.tell(st))\n\n    def _startable", "        return\n\n    def _startable"),

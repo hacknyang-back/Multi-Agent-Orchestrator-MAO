@@ -325,6 +325,19 @@ def test_what_waits_for_a_redone_part_starts_on_top_of_the_same_ground(server):
     assert t["state"] == "succeeded" and "docs/c.md" in files(server, gid), (t["last_error"], parts(server, gid))
 
 
+@script
+def test_nothing_starts_without_the_part_it_waits_for(server):
+    """c를 시작하려는 순간 a와 b가 부딪혀 b가 끝나지 않은 일이 된다. 같은 차례에 b를 기다리던 d를 b 없이 시작하면 안 된다."""
+    both = "docs/both.md"
+    play(server, [item("a", paths=["docs/a.md", both]), item("b", paths=["docs/b.md", both]), item("c", "a", "b"), item("d", "b")],
+         {k: [[["sleep", nap], write(f"docs/{k}.md"), ["append", both, f"{k}\n"], say()]] for k, nap in (("a", "0"), ("b", "4"))})  # b가 끝나는 순간 c와 d가 함께 시작할 수 있게 된다
+    gid = server.new_task()
+    t = approve_all(server, gid)
+    assert t["state"] == "succeeded", t["last_error"]
+    d = next(i["task"] for i in t["goal"]["items"] if i["id"] == "d")
+    assert "docs/b.md" in git(server.repo, "ls-tree", "-r", "--name-only", f"refs/hn-parts/{d}")
+
+
 def test_a_goal_stopped_while_merging_goes_back_to_the_unfinished_part(engine):  # noqa: F811
     """합치다가 두 번째로 부딪혀 멈춘 목표를 재개하면, 같은 자리에서 또 멈추지 않고 남은 일로 돌아간다."""
     goals = engine.goals

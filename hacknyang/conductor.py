@@ -185,6 +185,7 @@ class Conductor:
                             running.append(t)
                         else:
                             clashed = True
+                            break  # 끝났던 일이 방금 끝나지 않은 일이 되었다. 이 목록은 낡았으므로 처음부터 다시 센다
                     except self.Stop as e:
                         trouble = e
                 if not running:
@@ -231,7 +232,7 @@ class Conductor:
         redo = i["reason"] == "merge_conflict"  # 다른 일과 부딪혔다. 나머지를 다 합친 결과 위에서 다시 한다
         keys = [x["id"] for x in self.state(goal["id"], items) if x["state"] == "done"] if redo else split.upstream(items, i["id"])
         if not redo and any(c["item"] in keys and c["reason"] == "merge_conflict" for c in self._children(goal["id"])):
-            keys = [x["id"] for x in self.state(goal["id"], items) if x["state"] == "done"]  # 앞의 일이 다른 일들 위에서 다시 만들어졌다. 그 바탕까지 함께 있어야 합쳐진다
+            keys = [*keys, *(x["id"] for x in self.state(goal["id"], items) if x["state"] == "done" and x["id"] not in keys)]  # 앞의 일이 다른 일들 위에서 다시 만들어졌다. 그 바탕까지 함께 있어야 합쳐진다
         base, clash = self._combine(goal, items, keys)
         if clash:
             self._clash(goal, *clash)
