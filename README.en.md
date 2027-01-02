@@ -14,6 +14,39 @@
   <p><a href="#screens">Screens</a> · <a href="#how-it-works">How it works</a> · <a href="#quick-start">Quick start</a> · <a href="#safety">Safety</a> · <a href="#verification-and-limits">Verification</a> · <a href="#documents">Documents</a></p>
 </div>
 
+[한국어](README.md)　/　**HackNyang**　/　Stable release
+
+## MAO · Archon · Ubuntu 22.04
+
+**Split a goal into tasks and review the combined result.**
+
+Assign the same tasks to mock workers in sequence and in parallel. Compare wait times and review the merged result.
+
+[Setup & usage](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/README.md) · [Tests](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/docs/VERIFICATION.md) · [History](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/CHANGELOG.md) · [Roadmap & gaps](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/NEXT.md)
+
+<details open>
+<summary>View screenshot · MAO · Archon · v0.5.0</summary>
+
+![MAO · Archon — Split a goal into tasks and review the combined result.](docs/images/office.webp)
+
+</details>
+
+### Install & download
+
+Check out the tag, verify prerequisites and run bootstrap.sh as a regular user.
+
+#### [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) · 2026-12-27 UTC
+
+[Tagged source](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/tree/2c4862e682a8ddfa3af5266c4c690411032bb66d) · No separate installer or published file SHA-256
+
+### Evidence & limits
+
+Four mock tasks took 84 s in sequence and 51 s in pairs. Real subscription limits and model latency remain unverified.
+
+The links above document the specified release. The default branch may also describe other versions.
+
+---
+
 > [!WARNING]
 > **This is an early (0.x) version. Integration with real Claude and ChatGPT subscription accounts has NOT been verified.**
 > The subscription workers have only been tested by running the installed official CLIs against **local stub servers**. No real sign-in, real model response, or real limit or billing signal has ever been observed.
