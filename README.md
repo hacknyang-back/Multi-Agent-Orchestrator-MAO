@@ -1,3 +1,37 @@
+# HackNyang MAO · Archon · 아르콘
+
+**하나의 목표를 여러 작업으로 나누고 결과를 다시 검토합니다.**
+
+[소스 받기 v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0)　·　Ubuntu 22.04　·　[English](README.en.md)
+
+**빠른 시작**　태그의 소스를 받아 필수 도구를 확인한 뒤 일반 계정으로 bootstrap.sh를 실행합니다.
+
+모의 작업자에게 같은 작업을 순차와 병렬로 배정해 대기 시간과 결과 병합을 비교하세요.
+
+<p align="center"><img src="docs/images/office.webp" width="620" alt="HackNyang MAO · Archon · 아르콘 — 하나의 목표를 여러 작업으로 나누고 결과를 다시 검토합니다."></p>
+
+<details>
+<summary><strong>설치 파일과 SHA-256</strong></summary>
+
+#### [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) · 2026-12-27 UTC
+
+[태그 소스](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/tree/2c4862e682a8ddfa3af5266c4c690411032bb66d) · 별도 설치 파일과 공식 파일 SHA-256 미제공
+
+</details>
+
+<details>
+<summary><strong>검증 결과와 한계 · 개발 기록</strong></summary>
+
+모의 작업 4건은 직렬 84초·두 개씩 51초였습니다. 실제 구독 계정의 한도와 응답 속도는 확인하지 않았습니다.
+
+[설치·사용](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/README.md) · [검증](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/NEXT.md)
+
+</details>
+
+---
+
+> **상세 사용법과 개발 기록**
+
 <div align="center">
   <img src="docs/images/hero.webp" width="820" alt="HackNyang MAO 공식 마스코트 아르콘(Archon): 금색 왕관을 쓰고 지휘봉을 든 턱시도 고양이가 사무실의 빨간 단상에 서 있다">
   <h1>HackNyang MAO</h1>
@@ -13,39 +47,6 @@
   </p>
   <p><a href="#화면">화면</a> · <a href="#어떻게-동작하나">구조</a> · <a href="#빠른-시작">빠른 시작</a> · <a href="#안전-원칙">안전 원칙</a> · <a href="#검증과-한계">검증·한계</a> · <a href="#문서">문서</a></p>
 </div>
-
-[English](README.en.md)　/　**HackNyang**　/　정식판
-
-## MAO · Archon · Ubuntu 22.04
-
-**하나의 목표를 여러 작업으로 나누고 결과를 다시 검토합니다.**
-
-모의 작업자에게 같은 작업을 순차와 병렬로 배정해 대기 시간과 결과 병합을 비교하세요.
-
-[설치·사용](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/README.md) · [검증](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/NEXT.md)
-
-<details>
-<summary>화면 보기 · MAO · Archon · v0.5.0</summary>
-
-![MAO · Archon — 하나의 목표를 여러 작업으로 나누고 결과를 다시 검토합니다.](docs/images/office.webp)
-
-</details>
-
-### 설치와 다운로드
-
-태그의 소스를 받아 필수 도구를 확인한 뒤 일반 계정으로 bootstrap.sh를 실행합니다.
-
-#### [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) · 2026-12-27 UTC
-
-[태그 소스](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/tree/2c4862e682a8ddfa3af5266c4c690411032bb66d) · 별도 설치 파일과 공식 파일 SHA-256 미제공
-
-### 확인한 범위와 한계
-
-모의 작업 4건은 직렬 84초·두 개씩 51초였습니다. 실제 구독 계정의 한도와 응답 속도는 확인하지 않았습니다.
-
-위 근거는 링크한 발행판 기준입니다. 아래에는 기본 브랜치의 상세 사용법과 이전 판의 기록이 포함될 수 있습니다.
-
----
 
 > [!WARNING]
 > **초기 버전(0.x)입니다. 실제 Claude·ChatGPT 구독 계정 연동은 아직 검증하지 않았습니다.**
