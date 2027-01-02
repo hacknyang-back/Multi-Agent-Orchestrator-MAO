@@ -1,3 +1,37 @@
+# HackNyang MAO · Archon
+
+**Split a goal into tasks and review the combined result.**
+
+[Get source v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0)　·　Ubuntu 22.04　·　[한국어](README.md)
+
+**Quick start**　Check out the tag, verify prerequisites and run bootstrap.sh as a regular user.
+
+Assign the same tasks to mock workers in sequence and in parallel. Compare wait times and review the merged result.
+
+<p align="center"><img src="docs/images/office.webp" width="620" alt="HackNyang MAO · Archon — Split a goal into tasks and review the combined result."></p>
+
+<details>
+<summary><strong>Files and SHA-256</strong></summary>
+
+#### [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) · 2026-12-27 UTC
+
+[Tagged source](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/tree/2c4862e682a8ddfa3af5266c4c690411032bb66d) · No separate installer or published file SHA-256
+
+</details>
+
+<details>
+<summary><strong>Test results, limitations and development history</strong></summary>
+
+Four mock tasks took 84 s in sequence and 51 s in pairs. Real subscription limits and model latency remain unverified.
+
+[Setup & usage](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/README.md) · [Tests](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/docs/VERIFICATION.md) · [History](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/CHANGELOG.md) · [Roadmap & gaps](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/blob/2c4862e682a8ddfa3af5266c4c690411032bb66d/NEXT.md)
+
+</details>
+
+---
+
+> **Full guide and project history**
+
 <div align="center">
   <img src="docs/images/hero.webp" width="820" alt="Archon, the official HackNyang MAO mascot: a tuxedo cat with a gold crown and a conductor's baton on a red podium">
   <h1>HackNyang MAO</h1>
